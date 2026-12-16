@@ -34,7 +34,7 @@ Classification codes: **BE** = backend implementation · **FE** = frontend imple
 
 | Target | Required | Achieved | Remaining |
 | --- | --- | --- | --- |
-| Frontend implementation commits (`CareSync`) | 20 | **5** | **15** |
+| Frontend implementation commits (`CareSync`) | 20 | **6** | **14** |
 | Backend implementation commits (`CareSync-Server`) | 12 | **1** | **11** |
 | Documentation commits (not counted) | — | 4 recorded + this commit | — |
 | Scaffold commits (not counted) | — | 1 | — |
@@ -78,8 +78,9 @@ Notes:
 | 5 | `8fa30ed` | 2026-12-17 | `feat(home): build the CareSync homepage` | **FE** | **Yes (3)** | `components/home/*` (hero, search, featured, departments, workflow, trust, CTA), `app/page.tsx` |
 | 6 | `ef653cb` | 2026-12-17 | `feat(catalog): add specialist catalogue, profile and informational pages` | **FE** | **Yes (4)** | `app/specialists/**`, `app/departments`, `app/about`, `app/contact`, `components/contact/*`, `components/specialists/specialists-browser.tsx`, `app/{loading,error,not-found}.tsx` |
 | 7 | `db3386b` | 2026-12-17 | `feat(auth): add sign-in and registration pages` | **FE** | **Yes (5)** | `components/auth/*`, `app/login`, `app/register` |
+| 8 | `7aa4f13` | 2026-12-17 | `fix(layout): stop the guest header overflowing at 390px` | **FE** | **Yes (6)** | `components/layout/user-menu.tsx` — responsive fix found by browser verification |
 
-**Frontend achieved: 5**
+**Frontend achieved: 6**
 
 Notes:
 - No frontend implementation commit exists yet. The working tree currently holds uncommitted dependency
@@ -153,7 +154,7 @@ git diff --cached --name-only | grep -E '(^|/)\.env($|\.)' && echo "PROBLEM: env
 
 | Item | Requirement | Status |
 | --- | --- | --- |
-| `M-1a` Frontend commits | ≥20 meaningful | **5 / 20** — in progress |
+| `M-1a` Frontend commits | ≥20 meaningful | **6 / 20** — in progress |
 | `M-1b` Backend commits | ≥12 meaningful | **1 / 12** — not met |
 | `SUB-3` Client repo public | Must be public | Unverified — confirm the GitHub visibility flag |
 | `SUB-4` Server repo public | Must be public | Unverified — confirm the GitHub visibility flag |
@@ -166,7 +167,7 @@ git diff --cached --name-only | grep -E '(^|/)\.env($|\.)' && echo "PROBLEM: env
 | Repo | Remote | Local vs remote |
 | --- | --- | --- |
 | `CareSync-Server` | `https://github.com/Saif-nyt/CareSync-Server.git` | in sync (0 ahead / 0 behind) |
-| `CareSync` | `https://github.com/Saif-nyt/CareSync.git` | 5 ahead / 0 behind (pushed) |
+| `CareSync` | `https://github.com/Saif-nyt/CareSync.git` | in sync (0 ahead / 0 behind) — pushed |
 
 ---
 
