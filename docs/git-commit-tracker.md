@@ -36,7 +36,7 @@ Classification codes: **BE** = backend implementation · **FE** = frontend imple
 | --- | --- | --- | --- |
 | Frontend implementation commits (`CareSync`) | 20 | **0** | **20** |
 | Backend implementation commits (`CareSync-Server`) | 12 | **1** | **11** |
-| Documentation commits (not counted) | — | 3 (2 existing + 1 pending) | — |
+| Documentation commits (not counted) | — | 3 recorded + this commit | — |
 | Scaffold commits (not counted) | — | 1 | — |
 
 **Status: below target on both repos.** The gap is expected — implementation has not started (Phoenix
@@ -53,6 +53,7 @@ scope: documentation/requirements stage only). Every subsequent phase in
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `ed3e9f4` | 2026-12-17 | `first commit` | DOC | No | `README.md` only (203 lines) — 1 file, docs only |
 | 2 | `721cf61` | 2026-12-17 | `chore: initialize CareSync project structure` | **BE** | **Yes (1)** | `index.ts` entry point, `src/config/*` (env, database, auth), `src/controllers/*`, `src/middlewares/*`, `src/routes/*`, `src/services/*`, `src/types/*`, `src/utils/*` — 29 files, 4547 insertions |
+| 3 | `0b51b7d` | 2026-12-17 | `docs: add functional requirements, compliance matrix, module dependencies and git tracker` | DOC | No | `docs/requirements/03`–`05`, `docs/git-commit-tracker.md`, `docs/requirements/assignment-requirements.md` — 5 files, docs only |
 
 **Backend achieved: 1**
 
@@ -92,6 +93,7 @@ will be reconciled against after each phase.
 | Phase | Backend commits planned | Frontend commits planned |
 | --- | --- | --- |
 | 0 · Foundation (auth UI, toast system, guards) | 0 (already in `721cf61`) | 3 |
+| 0b · JWT credential (CH-3, doc 06) | 1 | 1 |
 | 1 · Reference data (departments/specialties) | 1 | 1 |
 | 2 · Provider profiles (doctor, clinic) | 2 | 2 |
 | 3 · Verification gate + admin queue | 2 | 2 |
@@ -104,9 +106,9 @@ will be reconciled against after each phase.
 | 10 · Public site (home, nav, footer, about, contact, profile) | 0 | 4 |
 | 11 · Contact & support tickets | 1 | 1 |
 | 12 · Hardening, deployment, README | 1 | 2 |
-| **Totals** | **22** | **28** |
+| **Totals** | **23** | **29** |
 | **Target** | **12** | **20** |
-| **Headroom** | +10 | +8 |
+| **Headroom** | +11 | +9 |
 
 ---
 

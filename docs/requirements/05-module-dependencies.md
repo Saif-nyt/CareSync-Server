@@ -137,6 +137,21 @@ graph TD
 
 ---
 
+## 2.1 External service dependencies
+
+Services that live outside the repository. Each one is a **blocker** for the feature that uses it until
+configured.
+
+| Service | Used by | Credential | Status |
+| --- | --- | --- | --- |
+| **Google OAuth** | `AUTH` (`FR-AUTH-05`, `AU-4`) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ⚠️ **Not configured** — empty in every env file |
+| **ImgBB** | `USER` (`FR-USER-02`, `P-9`) | `IMGBB_API_KEY` | ⚠️ **Not configured** |
+| **OpenStreetMap / Leaflet** | `CONTACT` (`FR-CON-04`, `P-8`) | none (tile server) | No key required |
+| **MongoDB Atlas** | everything | `MONGODB_URI` | Local MongoDB in dev; Atlas needed for deployment |
+| **JWT JWKS** | `AUTH` (`CH-3`) | internal (`jwks` collection, plugin-managed) | No external dependency |
+
+---
+
 ## 3. Feature relationships
 
 Chains that cross module boundaries. Each is a vertical slice, not a single module.
@@ -161,6 +176,7 @@ Ordered by dependency, not by size. Each phase is a candidate for **meaningful, 
 | Phase | Backend deliverables | Frontend deliverables | Commit budget (BE/ FE) |
 | --- | --- | --- | --- |
 | **0 · Foundation** | env validation, Mongo connection, error handler, response envelope, Better Auth, `requireAuth`/`requireRole`, `/api/health`, `/api/account/*` | auth client, provider, register/login pages, AuthGuard, toast system | **BE 1** (done) / FE 2–3 |
+| **0b · JWT credential (CH-3)** | `jwt()` plugin, `jwks` collection, `resolveAuthContext` (cookie **or** Bearer), JWT test suite — design in `06-jwt-authentication-approach.md` | fetch/attach Bearer token for API calls needing it | BE 1 / FE 1 |
 | **1 · Reference data** | `DEPT` model + seed six specialties, admin CRUD | department cards component, `useDepartments` hook | BE 1 / FE 1 |
 | **2 · Provider profiles** | `DOCTOR` + `CLINIC` models, profile create/update, credential upload | operator profile form, doctor detail page shell | BE 2 / FE 2 |
 | **3 · Verification gate** | verification submit, admin approve/reject, badge toggle, suspend/reactivate, role change | admin verification queue + document viewer | BE 2 / FE 2 |
@@ -188,7 +204,7 @@ The seven places where a wrong early decision is expensive to undo.
 
 | # | Dependency | Why it is critical | Decision needed by |
 | --- | --- | --- | --- |
-| 1 | **Session → authorization source of truth** | Every protected route reads role/ownership from the session. If any module adds its own role check, `CH-3` and doc 02 `BR-34` are violated. | Phase 0 (done) |
+| 1 | **One authorization source of truth** | Every protected route reads role/ownership from a single resolved context, whether the caller presents a session cookie or a Bearer JWT. If any module adds its own role check — or trusts the `role` claim inside a JWT — `CH-3` and doc 02 `BR-34` are violated. | Phase 0 / 0b (`06-jwt-authentication-approach.md` §6.1) |
 | 2 | **Uniqueness indexes before real data** | `CH-2` safety depends on a unique partial index on `appointments {doctorId, slotId}` and `slots {doctorId, date, startTime}`. Adding them after duplicates exist requires a data migration. | Phase 5 — **before** any booking data |
 | 3 | **Verification state as a query-level gate** | Excluding unverified providers must happen in the database query, not the UI, or `BR-38` leaks. | Phase 4 |
 | 4 | **Nullable payment fields on `Appointment`** | `PY*` is deferred; if appointment documents have no payment slot, adding one later touches every read path. | Phase 6 |
@@ -238,6 +254,8 @@ empty data — this is what makes the 20/12 split achievable without artificial 
 | Route-reload 404 on deploy | Client-side routing without rewrites | Verify hard refresh on a private route (`M-6`) |
 | Secret leakage | Copying `.env` into the repo | `.gitignore` + `git grep` audit before each push |
 | Payment/AI bolt-on churn | Seams not reserved now | §5 reserved seams |
+| **Stale role in a JWT** | Authorization trusting the signed `role` claim | Re-derive the role server-side on every request; keep the TTL short (`06-jwt-authentication-approach.md` §6.1) |
+| **Two credential paths diverging** | A JWT middleware that bypasses `requireRole` | Both credentials resolve through one `resolveAuthContext()`; no route inspects tokens |
 
 ---
 

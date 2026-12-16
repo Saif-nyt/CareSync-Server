@@ -50,6 +50,24 @@ Section codes mirror the assignment's own headings, so traceability is direct.
 No mandatory requirement is silently omitted. Items that cannot be fully satisfied by code alone
 (deployment, submission links, commit counts) are marked with their evidence source.
 
+### 0.4 Resolved decisions (approved)
+
+These were open in the first draft and are now binding. Requirements below reflect them.
+
+| ID | Decision | Rows affected |
+| --- | --- | --- |
+| `Q-01` | Keep Better Auth; use its **JWT plugin** to satisfy `CH-3` — no second auth system. Design: `06-jwt-authentication-approach.md`. | `AU-1`, `CH-3` |
+| `Q-02` | Password: **min 6, ≥1 uppercase, ≥1 lowercase** (assignment-exact). | `AU-5` |
+| `Q-03` | **Use Google OAuth** — but no credentials exist in the environment. | `AU-4` |
+| `Q-04` | **ImgBB** for avatar uploads. | `P-9` |
+| `Q-05` | **Restricted clinic access** — scheduling and appointment operations only; no private clinical records by default. | `D-2.2` |
+| `Q-08` | **No fabricated revenue** — show zero recorded revenue and state that payment analytics are unavailable until payment integration. | `D-1.2`, `D-2.3`, `D-3.2`, `D-3.3`, `CH-1` |
+| `Q-09` | **OpenStreetMap** for the contact-page map. | `P-8` |
+| `Q-13` | Demo credentials prepared **during deployment**. | `SUB-1`, `M-2` |
+| `Q-15` | UI component library **deferred** to UI/UX planning. | `ST-2` |
+
+Still open: `Q-07`, `Q-10`, `Q-11`, `Q-12`, `Q-14`, `Q-16` — see `03-functional-requirements.md` §9.2.
+
 ---
 
 ## 1. Mandatory requirements to score 100%
@@ -89,11 +107,11 @@ No mandatory requirement is silently omitted. Items that cannot be fully satisfi
 
 | ID | Assignment requirement | Functional requirement | Module | Priority | Status | Verification |
 | --- | --- | --- | --- | --- | --- | --- |
-| `AU-1` | BetterAuth / NextAuth or JWT + role-based middleware | `FR-AUTH-09` | `AUTH` | Mandatory | **Existing** | Better Auth 1.7 + `requireAuth`/`requireRole`; `Q-01` covers the JWT wording |
+| `AU-1` | BetterAuth / NextAuth or JWT + role-based middleware | `FR-AUTH-09` | `AUTH` | Mandatory | **Existing** | Better Auth 1.7 + `requireAuth`/`requireRole`; JWT plugin closes the literal JWT requirement (`Q-01`, doc 06) |
 | `AU-2` | Roles: Admin, Operator (Doctor/Clinic), User (Patient) | `FR-AUTH-02`, `FR-AUTH-03` | `AUTH` | Mandatory | **Existing** | `role` + `providerType` in the user document |
 | `AU-3` | Registration: Name, Email, Password, Role Selection (Patient or Doctor/Operator), Profile Image URL | `FR-AUTH-01`, `FR-AUTH-02`, `FR-USER-02` | `AUTH`, `USER` | Mandatory | Partial (backend Existing, UI Not Started) | Register form fields; `providerType` mapping; image URL validation `VAL-06` |
-| `AU-4` | Login: email + password **and** Google OAuth | `FR-AUTH-04`, `FR-AUTH-05` | `AUTH` | Mandatory | Partial — Google **disabled** (`Q-03`) | Password login verified; Google needs credentials |
-| `AU-5` | Password validation: min 6, ≥1 uppercase, ≥1 lowercase | `FR-AUTH-08`, `VAL-05` | `AUTH` | Mandatory | **Conflict** — current is ≥8, no case rule (`Q-02`) | Attempt weak passwords; confirm rejection messages |
+| `AU-4` | Login: email + password **and** Google OAuth | `FR-AUTH-04`, `FR-AUTH-05` | `AUTH` | Mandatory | Partial — **decision made, credential blocked** | Password login verified. `Q-03` resolved in favour of Google, but `GOOGLE_CLIENT_ID`/`SECRET` are empty in every env file (§9.3 of doc 03) |
+| `AU-5` | Password validation: min 6, ≥1 uppercase, ≥1 lowercase | `FR-AUTH-08`, `VAL-05` | `AUTH` | Mandatory | **Decided — config change pending** | `Q-02` resolved: follow the assignment exactly. `minPasswordLength` 8 → 6 plus a case check. Verify by attempting invalid passwords |
 
 ---
 
@@ -108,8 +126,8 @@ No mandatory requirement is silently omitted. Items that cannot be fully satisfi
 | `P-5` | Trust metrics banner + testimonial slider | `FR-SITE-10` | `SITE` | Mandatory | Not Started | Metrics traceable to real data or labelled (`BR-41`) |
 | `P-6` | All Doctors page: search, department filter, pricing filters, instant booking links | `FR-DISC-01`…`FR-DISC-10`, `FR-SITE-11` | `DISCOVERY` | Mandatory | Not Started | Paginated API response; filters combine (`CH-4`) |
 | `P-7` | About Us: vision, mission, advisory team, partner medical centers, clinical standards | `FR-SITE-12` | `SITE` | Mandatory | Not Started | Content review, realistic copy (`M-5`) |
-| `P-8` | Contact: form (Name/Email/Subject/Message), hotlines, emergency helpline, interactive map, ticket submission | `FR-CON-01`…`FR-CON-05` | `CONTACT` | Mandatory | Not Started | Submit ticket → persisted in MongoDB; map renders (`Q-09`) |
-| `P-9` | My Profile: personal info, bio, phone, avatar upload via ImgBB | `FR-USER-01`, `FR-USER-02` | `USER` | Mandatory | Not Started | Upload avatar → hosted URL stored (`Q-04`) |
+| `P-8` | Contact: form (Name/Email/Subject/Message), hotlines, emergency helpline, interactive map, ticket submission | `FR-CON-01`…`FR-CON-05` | `CONTACT` | Mandatory | Not Started | Submit ticket → persisted in MongoDB; map renders via **OpenStreetMap** (`Q-09` resolved) |
+| `P-9` | My Profile: personal info, bio, phone, avatar upload via ImgBB | `FR-USER-01`, `FR-USER-02` | `USER` | Mandatory | Not Started | **ImgBB confirmed** (`Q-04`); upload → hosted URL stored; needs `IMGBB_API_KEY` |
 
 ---
 
@@ -120,7 +138,7 @@ No mandatory requirement is silently omitted. Items that cannot be fully satisfi
 | ID | Assignment requirement | Functional requirement | Module | Priority | Status | Verification |
 | --- | --- | --- | --- | --- | --- | --- |
 | `D-1.1` | My Appointments: upcoming + completed, status badges (Pending/Confirmed/Completed/Cancelled) | `FR-DP-01`, `FR-DP-02`, `FR-APPT-11` | `DASH-PAT`, `APPT` | Mandatory | Not Started | Book → badge transitions; patient sees only own rows |
-| `D-1.2` | Payment History: transaction records, download receipts | `FR-DP-07` | `DASH-PAT`, `PAY` | **Deferred** | Deferred | Honest empty state until `PY*` (`Q-06`) |
+| `D-1.2` | Payment History: transaction records, download receipts | `FR-DP-07` | `DASH-PAT`, `PAY` | **Deferred** | Deferred | **`Q-06`/`Q-08` resolved:** empty state + "payment analytics unavailable until payment integration" — zero recorded, never fabricated |
 | `D-1.3` | Cancel pending appointment with real-time backend update | `FR-DP-03`, `FR-APPT-06` | `DASH-PAT`, `APPT` | Mandatory | Not Started | Cancel → status changes and slot is released (`BR-45`) |
 
 ### 5.2 `D-2` Operator dashboard — `/dashboard/operator`
@@ -128,16 +146,16 @@ No mandatory requirement is silently omitted. Items that cannot be fully satisfi
 | ID | Assignment requirement | Functional requirement | Module | Priority | Status | Verification |
 | --- | --- | --- | --- | --- | --- | --- |
 | `D-2.1` | Create/edit/remove slots; prevent multiple slots at the same time; fields date, start/end, fee, mode; doctorId, clinic affiliation, doctor name injected from session | `FR-SLOT-01`…`FR-SLOT-11`, `CH-2` | `SLOT` | Mandatory | Not Started | Overlap attempt → `409`; tampered `doctorId` in body ignored (`FR-SLOT-03`) |
-| `D-2.2` | My Patients Queue: patient lists, medical history/symptom logs, mark attendance, Pending→In-Progress→Completed, digital prescriptions, downloadable consultation notes | `FR-DO-02`…`FR-DO-06`, `FR-REC-02`…`FR-REC-04` | `DASH-OP`, `RECORD` | Mandatory | Not Started | Status transitions enforced; unauthorised record read → `403` (`Q-05` for clinic) |
-| `D-2.3` | Analytics & Earnings: aggregation of total appointments, revenue, patient feedback scores | `FR-DO-07`, `CH-1` | `ANALYTICS` | Mandatory | Not Started | `GET /api/analytics/operator` returns pipeline output; revenue `0` until `PY*` (`Q-08`) |
+| `D-2.2` | My Patients Queue: patient lists, medical history/symptom logs, mark attendance, Pending→In-Progress→Completed, digital prescriptions, downloadable consultation notes | `FR-DO-02`…`FR-DO-06`, `FR-REC-02`…`FR-REC-04` | `DASH-OP`, `RECORD` | Mandatory | Not Started | Status transitions enforced; unauthorised record read → `403`. **`Q-05` resolved: clinic sees scheduling/appointment data only — clinical records are doctor-and-patient only** |
+| `D-2.3` | Analytics & Earnings: aggregation of total appointments, revenue, patient feedback scores | `FR-DO-07`, `CH-1` | `ANALYTICS` | Mandatory | Not Started | `GET /api/analytics/operator` returns pipeline output. **`Q-08` resolved: revenue shows the actual recorded total (`0` today) labelled "unavailable until payment integration"** |
 
 ### 5.3 `D-3` Admin dashboard — `/dashboard/admin`
 
 | ID | Assignment requirement | Functional requirement | Module | Priority | Status | Verification |
 | --- | --- | --- | --- | --- | --- | --- |
 | `D-3.1` | Doctor verification & management: review pending, inspect licence documents, approve/reject, toggle badges, suspend/reactivate, manage user roles | `FR-DA-01`…`FR-DA-07`, `FR-DOC-06`, `FR-DOC-07` | `DASH-ADMIN`, `DOCTOR` | Mandatory | Not Started | Non-admin → `403`; approve → doctor becomes bookable + badged |
-| `D-3.2` | Global overview: total revenue, total users, active appointments, top specialties | `FR-DA-08`, `FR-AN-06` | `DASH-ADMIN`, `ANALYTICS` | Mandatory | Not Started | Aggregation output matches seeded data; revenue `0` until `PY*` |
-| `D-3.3` | Transaction audit of payments via SSLCommerz/Stripe | `FR-DA-10` | `DASH-ADMIN`, `PAY` | **Deferred** | Deferred | Reserved read-only view; no data until `PY*` (`Q-06`) |
+| `D-3.2` | Global overview: total revenue, total users, active appointments, top specialties | `FR-DA-08`, `FR-AN-06` | `DASH-ADMIN`, `ANALYTICS` | Mandatory | Not Started | Aggregation matches seeded data. **`Q-08` resolved:** revenue reports recorded total (`0`) with an explicit availability notice |
+| `D-3.3` | Transaction audit of payments via SSLCommerz/Stripe | `FR-DA-10` | `DASH-ADMIN`, `PAY` | **Deferred** | Deferred | Reserved read-only view; zero records until `PY*`, labelled unavailable (`Q-06`, `Q-08`) |
 
 ---
 
@@ -173,9 +191,9 @@ figure is fabricated. `CH-1`/`D-2.3`/`D-3.2` return `0` (`Q-08`).
 
 | ID | Assignment requirement | Functional requirement | Module | Priority | Status | Verification |
 | --- | --- | --- | --- | --- | --- | --- |
-| `CH-1` | `GET /api/analytics/operator` using `$match`, `$group`, `$project` → total revenue, monthly appointment volume, average patient ratings per doctor | `FR-AN-01`…`FR-AN-05`, §3.1 | `ANALYTICS` | Mandatory | Planned | Assert pipeline stages present; verify output against seeded appointments/reviews |
+| `CH-1` | `GET /api/analytics/operator` using `$match`, `$group`, `$project` → total revenue, monthly appointment volume, average patient ratings per doctor | `FR-AN-01`…`FR-AN-05`, §3.1 | `ANALYTICS` | Mandatory | Planned | Assert pipeline stages present; verify output against seeded appointments/reviews. **Revenue is the recorded total and is `0` until `PY*`** (`Q-08`) |
 | `CH-2` | Before saving a booking, verify doctor ID + date + time are not already `CONFIRMED`; reject collisions cleanly | `FR-APPT-02`, `FR-APPT-04`, `FR-SLOT-06`, `FR-SLOT-07`, §3.2 | `APPT`, `SLOT` | Mandatory | Planned | Concurrent booking script → exactly one success, one `409`; unique index exists |
-| `CH-3` | Secure `/api/appointments`, `/api/slots`, `/api/admin/*`; validate identity; reject with `401`/`403` | `FR-AUTH-09`, §3.3 | `AUTH` | Mandatory | Partial — middleware **Existing**, routes Planned | Unauthenticated → `401`; wrong role → `403`; forged `role` in body ignored |
+| `CH-3` | Secure `/api/appointments`, `/api/slots`, `/api/admin/*`; validate identity; reject with `401`/`403` | `FR-AUTH-09`, §3.3, **doc 06** | `AUTH` | Mandatory | Partial — middleware **Existing**, JWT plugin Planned | **`Q-01` resolved:** Bearer JWT (Better Auth JWT plugin, JWKS-verified) accepted alongside the session cookie through one authorization layer. Unauthenticated → `401`; wrong role → `403`; forged `role` in body ignored; stale JWT role re-derived server-side |
 | `CH-4` | Compound filtering (department, min/max fee, location) + sorting + server-side `.skip()`/`.limit()` | `FR-DISC-04`…`FR-DISC-09`, §3.4 | `DISCOVERY` | Mandatory | Planned | Combined-filter query test; assert `skip`/`limit` applied and totals correct |
 
 ---
@@ -195,7 +213,7 @@ figure is fabricated. `CH-1`/`D-2.3`/`D-3.2` return `0` (`Q-08`).
 | ID | Assignment recommendation | Decision | Status |
 | --- | --- | --- | --- |
 | `ST-1` | Next.js (App Router) + TypeScript | Adopted — Next.js 16.5, TS | Existing |
-| `ST-2` | Tailwind CSS v4 + ShadCN UI / Hero UI / DaisyUI | Tailwind v4 present; component library **not yet chosen** (`Q-15`) | Partial |
+| `ST-2` | Tailwind CSS v4 + ShadCN UI / Hero UI / DaisyUI | Tailwind v4 present; component library **deferred to UI/UX planning** (`Q-15`) | Partial — deferred |
 | `ST-3` | Framer Motion / Motion + Lucide React icons | Planned | Not Started |
 | `ST-4` | BetterAuth with MongoDB adapter (or JWT) | Adopted — Better Auth 1.7 + `@better-auth/mongo-adapter` | Existing |
 | `ST-5` | Express.js (Node.js) with modular pattern | Adopted — Express 5, single `index.ts` entry | Existing |
@@ -210,7 +228,7 @@ figure is fabricated. `CH-1`/`D-2.3`/`D-3.2` return `0` (`Q-08`).
 
 | ID | Assignment requirement | Value / expectation | Status |
 | --- | --- | --- | --- |
-| `SUB-1` | Admin credentials | `admin@caresync.com` / `Admin@1234` (given in brief) — must exist in the deployed DB | Not Started — admin provisioning is out-of-band (`FR-AUTH-11`) |
+| `SUB-1` | Admin credentials | `admin@caresync.com` / `Admin@1234` (given in brief) — must exist in the deployed DB | `Q-13` resolved: demo credentials prepared **during deployment** (admin + seeded doctor/operator + patient). Admin provisioning remains out-of-band (`FR-AUTH-11`) |
 | `SUB-2` | Live site link | `https://caresync-health.vercel.app` (given) — must resolve to this build | Not Started |
 | `SUB-3` | Public GitHub repository (client) | `https://github.com/Saif-nyt/CareSync` — must be public | Existing (public flag unverified) |
 | `SUB-4` | Public GitHub repository (server) | `https://github.com/Saif-nyt/CareSync-Server` — must be public | Existing (public flag unverified) |
@@ -238,18 +256,21 @@ Repeated here because they are graded independently of features.
 
 ## 13. Compliance gaps and blockers
 
-| # | Gap | Affects | Resolution |
-| --- | --- | --- | --- |
-| 1 | Empty `assignment-requirements.md` at task start (now populated) | traceability | Resolved — matrix rebuilt against the populated brief. |
-| 2 | Google OAuth credentials absent | `AU-4`, `Q-03` | Provide `GOOGLE_CLIENT_ID`/`SECRET` + callback URI. |
-| 3 | Password rule mismatch (≥8/no-case vs ≥6/upper+lower) | `AU-5`, `Q-02` | Approve superset rule (≥8 + case). |
-| 4 | `CH-3` says JWT; project uses sessions | `AU-1`, `Q-01` | Accept documented deviation or add the JWT plugin. |
-| 5 | Revenue-dependent UI with payments deferred | `D-1.2`, `D-2.3`, `D-3.2`, `D-3.3`, `Q-08` | Return real `0`; honest empty states. |
-| 6 | Clinic clinical-access conflict (`D-2.2` vs doc 02) | `Q-05` | Approve narrowing clinic visibility. |
-| 7 | ImgBB key missing | `P-9`, `Q-04` | Provide `IMGBB_API_KEY`. |
-| 8 | UI component library unchosen | `ST-2`, `Q-15` | Approve ShadCN UI (fits Tailwind v4). |
-| 9 | Admin test account must exist in a deployed database | `SUB-1`, `FR-AUTH-11` | Needs a seeding step (`Q-13`). |
-| 10 | Commit counts far below target | `M-1a`, `M-1b` | Sequential, meaningful feature commits during implementation. |
+| # | Gap | Affects | Status | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | `assignment-requirements.md` was empty at task start | traceability | **Resolved** | Brief populated and re-read; matrix rebuilt against it. |
+| 2 | Google OAuth credentials absent from every env file | `AU-4`, `Q-03` | **Open — blocking** | Decision recorded (use Google). Needs `GOOGLE_CLIENT_ID`/`SECRET` and callback URI `http://localhost:5001/api/auth/callback/google` (prod: `<API_URL>/api/auth/callback/google`). |
+| 3 | Password rule mismatch (≥8/no-case vs brief) | `AU-5`, `Q-02` | **Resolved** | Follow the assignment: min 6 + ≥1 uppercase + ≥1 lowercase. Config edit at implementation. |
+| 4 | `CH-3` says JWT; project uses sessions | `AU-1`, `CH-3`, `Q-01` | **Resolved** | Better Auth JWT plugin: JWKS-verified JWT accepted alongside the cookie, one authorization layer. Design in `06-jwt-authentication-approach.md`. |
+| 5 | Revenue-dependent UI with payments deferred | `D-1.2`, `D-2.3`, `D-3.2`, `D-3.3`, `Q-08` | **Resolved** | Show the actual recorded total (`0`) plus an explicit "payment analytics unavailable until payment integration" notice. No fabrication. |
+| 6 | Clinic clinical-access conflict (`D-2.2` vs doc 02) | `Q-05` | **Resolved** | Restricted clinic access approved: scheduling/appointment operations only; no private clinical records by default. |
+| 7 | ImgBB key missing | `P-9`, `Q-04` | **Open — blocking** | Decision recorded (ImgBB). Needs `IMGBB_API_KEY`. |
+| 8 | UI component library unchosen | `ST-2`, `Q-15` | **Deferred** | Selection postponed to UI/UX planning. |
+| 9 | Map provider | `P-8`, `Q-09` | **Resolved** | OpenStreetMap (Leaflet), no key required. |
+| 10 | Admin/doctor/patient test accounts for the README | `SUB-1`, `M-2`, `Q-13` | **Planned** | Demo credentials seeded during deployment. |
+| 11 | Commit counts far below target | `M-1a`, `M-1b` | **Open** | Sequential meaningful commits per `05-module-dependencies.md` §4; tracked in `git-commit-tracker.md`. |
+| 12 | Trust metrics source (`P-5`) | `Q-14` | **Open** | Compute from live data where possible; otherwise label as illustrative (`BR-41`). |
+| 13 | PDF invoice scope (`O-2`) | `Q-11` | **Open** | Optional now as a consultation receipt; revisit with `PAY`. |
 
 ---
 

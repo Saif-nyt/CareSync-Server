@@ -3,7 +3,7 @@
 **Project:** CareSync — Next-Gen Telehealth & Specialist Care Booking Platform
 **Assignment:** Assignment-10_CAT_0001
 **Status:** Draft — awaiting approval
-**Companions:** `02-user-roles-permissions.md` (roles & authorization), `04-assignment-compliance-matrix.md` (coverage), `05-module-dependencies.md` (build order)
+**Companions:** `02-user-roles-permissions.md` (roles & authorization), `04-assignment-compliance-matrix.md` (coverage), `05-module-dependencies.md` (build order), `06-jwt-authentication-approach.md` (CH-3 design)
 
 ---
 
@@ -99,11 +99,11 @@ Assignment refs: `AU-1`–`AU-5`. Existing implementation: Better Auth 1.7 with 
 | `FR-AUTH-02` | Operators (Doctor/Clinic) self-register via a role selection control. | MVP | `ASG` `AU-3`. Implemented; `providerType: DOCTOR\|CLINIC` → role `OPERATOR`, `verificationStatus: PENDING`. |
 | `FR-AUTH-03` | Public registration can never produce an `ADMIN`. | MVP | `ASG` `AU-2`. Implemented: `role` is `input:false` and derived server-side. |
 | `FR-AUTH-04` | Email + password login with "remember me". | MVP | `ASG` `AU-4`. Implemented. |
-| `FR-AUTH-05` | Google OAuth login and registration. | MVP | `ASG` `AU-4`. Implemented but **disabled — no credentials configured** (§9 `Q-03`). |
+| `FR-AUTH-05` | Google OAuth login and registration. | MVP | `ASG` `AU-4`. **Decision: use Google OAuth** (`Q-03` resolved). Currently disabled — `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are empty in every env file (§9.3). |
 | `FR-AUTH-06` | Logout clears the server session and issues a toast. | MVP | `ASG` `L-1`, `M-5`. Server side implemented; toast is frontend work. |
 | `FR-AUTH-07` | Sessions persist across page refresh on private routes. | MVP | `ASG` `M-6`. Server side verified; frontend persistence pending. |
-| `FR-AUTH-08` | Password rule: ≥6 chars, ≥1 uppercase, ≥1 lowercase. | MVP | `ASG` `AU-5`. **Conflict** — current config is `minPasswordLength: 8` with no case rule (§9 `Q-02`). |
-| `FR-AUTH-09` | Role-based middleware protects APIs and returns `401`/`403`. | MVP | `ASG` `CH-3`. `requireAuth` / `requireRole` implemented. |
+| `FR-AUTH-08` | Password rule: **minimum 6 characters, at least one uppercase and one lowercase letter**. | MVP | `ASG` `AU-5`. **`Q-02` resolved — follow the assignment exactly.** Config change pending: `minPasswordLength` 8 → 6 plus a case check (§9.3). |
+| `FR-AUTH-09` | Role-based middleware protects APIs and returns `401`/`403`. | MVP | `ASG` `CH-3`. `requireAuth` / `requireRole` implemented. **`Q-01` resolved:** a Bearer JWT (Better Auth JWT plugin) is accepted alongside the session cookie through the same middleware — see `06-jwt-authentication-approach.md`. |
 | `FR-AUTH-10` | Google sign-ups that intend to be operators can request operator access post-signup. | REC | Implemented (`POST /api/account/operator-request`); needed because OAuth cannot carry the provider type. |
 | `FR-AUTH-11` | Admin accounts are provisioned out-of-band, never self-registered. | MVP | `ASG` `AU-2` + doc 02 `BR-37`. Cannot be delivered via a feature click (§6 of doc 04). |
 | `FR-AUTH-12` | Admin can change other users' roles. | MVP | `ASG` `D-3.1` ("manage user roles across the platform"). |
@@ -115,7 +115,7 @@ Assignment refs: `AU-1`–`AU-5`. Existing implementation: Better Auth 1.7 with 
 | ID | Requirement | Priority | Notes |
 | --- | --- | --- | --- |
 | `FR-USER-01` | Profile page edits name, phone, bio, and avatar. | MVP | `ASG` `P-9`. |
-| `FR-USER-02` | Avatar upload via the ImgBB API. | MVP | `ASG` `P-9`. Requires `IMGBB_API_KEY` (§9 `Q-04`). |
+| `FR-USER-02` | Avatar upload via the ImgBB API. | MVP | `ASG` `P-9`. **`Q-04` resolved: ImgBB.** Requires `IMGBB_API_KEY` at implementation time (§9.3). |
 | `FR-USER-03` | A user may read/update only their own profile. | MVP | doc 02 `BR-11`, `BR-36`. |
 | `FR-USER-04` | Profile fields are validated and normalized server-side. | MVP | `VAL-01`–`VAL-04`. |
 | `FR-USER-05` | Admin can suspend and reactivate any account. | MVP | `ASG` `D-3.1`, overview. Suspension revokes capability immediately (doc 02 `BR-24`). |
@@ -154,7 +154,7 @@ Per the brief, Clinic is an **Operator provider type**, not a separate role.
 | `FR-CLIN-03` | Associate/disassociate doctors with the clinic. | MVP | `ASG` `D-2.1` (clinic affiliation). |
 | `FR-CLIN-04` | Clinic reads only its own profile and associations. | MVP | doc 02 `BR-06`, `BR-07`, `BR-08`. |
 | `FR-CLIN-05` | Clinic is subject to admin verification like a doctor. | REC | doc 02 `BR-10`, `BR-20`. |
-| `FR-CLIN-06` | Clinic-scoped views never expose clinical content. | OPEN | Conflicts with `D-2.2` wording — see §9 `Q-05`. |
+| `FR-CLIN-06` | Clinic-scoped views never expose clinical content. | MVP | **`Q-05` resolved — restricted clinic access approved.** Clinics manage scheduling and appointment operations only; private clinical records stay inaccessible by default. Doc 02 §5.2-3 applies unchanged. |
 
 ### 2.6 `DEPT` — Departments & specialties
 
@@ -278,7 +278,7 @@ Assignment ref: `D-2.2` (history, symptom logs, prescriptions, downloadable cons
 | `FR-REC-04` | Patient downloads consultation notes. | MVP | `ASG` `D-2.2` ("attach downloadable consultation notes"). |
 | `FR-REC-05` | A patient may read only their own records. | MVP | doc 02 `BR-11`, `BR-12` (404 not 403). |
 | `FR-REC-06` | A doctor may read records only where an appointment relationship exists. | MVP | doc 02 `BR-13`. |
-| `FR-REC-07` | Clinical content is never exposed to the clinic provider type. | OPEN | Conflicts with `D-2.2`; §9 `Q-05`. |
+| `FR-REC-07` | Clinical content is never exposed to the clinic provider type. | MVP | **`Q-05` resolved.** Clinics see appointment/schedule metadata only. `D-2.2` is narrowed to match. |
 | `FR-REC-08` | Records are immutable once finalised (amend via new version). | REC | doc 02 `BR-19`, `Q-08`. |
 | `FR-REC-09` | Non-owning reads of clinical data are audited. | REC | doc 02 `BR-15`. |
 
@@ -315,7 +315,7 @@ Assignment ref `D-1`, route `D-1` = `/dashboard/patient`.
 | `FR-DP-04` | Profile management from the dashboard. | MVP | `ASG` `D-1`, `P-9`. |
 | `FR-DP-05` | Medical records view. | MVP | `ASG` `D-2.2` (patient side). |
 | `FR-DP-06` | Reviews and ratings authored by the patient. | MVP | `ASG` `CH-1`. |
-| `FR-DP-07` | **Payment History / receipts.** | **Deferred** | `ASG` `D-1.2`. Depends on `PAY`. Render an honest empty state (§9 `Q-06`). |
+| `FR-DP-07` | **Payment History / receipts.** | **Deferred** | `ASG` `D-1.2`. Depends on `PAY`. **`Q-06`/`Q-08` resolved:** empty state plus "payment analytics unavailable until payment integration" — no fabricated transactions or totals. |
 
 ### 2.13 `DASH-OP` — Doctor / Operator dashboard
 
@@ -325,11 +325,11 @@ Assignment ref `D-2`, route `/dashboard/operator`.
 | --- | --- | --- | --- |
 | `FR-DO-01` | Manage Schedule & Slots (create/edit/remove). | MVP | `ASG` `D-2.1`; §2.8. |
 | `FR-DO-02` | My Patients Queue with patient details for scheduled slots. | MVP | `ASG` `D-2.2`. |
-| `FR-DO-03` | Access patient medical history / symptom logs for authorised appointments only. | MVP | `ASG` `D-2.2`; constrained by `FR-REC-06`. |
+| `FR-DO-03` | Access patient medical history / symptom logs for authorised appointments only. | MVP | `ASG` `D-2.2`; constrained by `FR-REC-06`. **`Q-05` resolved:** the **Doctor** provider type may read clinical content; the **Clinic** provider type may not. |
 | `FR-DO-04` | Mark attendance and progress appointments. | MVP | `ASG` `D-2.2`. |
 | `FR-DO-05` | Write and issue digital prescriptions. | MVP | `ASG` `D-2.2`. |
 | `FR-DO-06` | Attach downloadable consultation notes. | MVP | `ASG` `D-2.2`. |
-| `FR-DO-07` | Analytics: total appointments, revenue, patient feedback score. | MVP | `ASG` `D-2.3`; see `CH-1` and `Q-08` for revenue while payments are deferred. |
+| `FR-DO-07` | Analytics: total appointments, **recorded revenue (0 until payments exist)**, patient feedback score. | MVP | `ASG` `D-2.3`; `CH-1`. **`Q-08` resolved:** no fabricated revenue — zero is shown with an explicit "payment analytics unavailable until payment integration" notice. |
 | `FR-DO-08` | Operator scoped to their own data only. | MVP | doc 02 `BR-01`–`BR-02`. |
 
 ### 2.14 `DASH-ADMIN` — Admin dashboard
@@ -347,7 +347,7 @@ Assignment ref `D-3`, route `/dashboard/admin`.
 | `FR-DA-07` | Manage departments/specialties. | MVP | `ASG` `D-3.1`; §2.6. |
 | `FR-DA-08` | Global overview: total users, active appointments, top specialties. | MVP | `ASG` `D-3.2`. |
 | `FR-DA-09` | Monitor appointments platform-wide. | MVP | `ASG` `Overview` ("oversee all system bookings"). |
-| `FR-DA-10` | **Transaction audit view.** | **Reserved** | `ASG` `D-3.3`. Architecture reserved; depends on `PAY` (§9 `Q-06`). |
+| `FR-DA-10` | **Transaction audit view.** | **Reserved** | `ASG` `D-3.3`. Architecture reserved; depends on `PAY`. **`Q-06`/`Q-08` resolved:** zero recorded transactions with an explicit "unavailable until payment integration" notice. |
 
 ### 2.15 `ANALYTICS` — Analytics & aggregation
 
@@ -356,7 +356,7 @@ Assignment ref `CH-1`. Endpoint: `GET /api/analytics/operator`.
 | ID | Requirement | Priority | Notes |
 | --- | --- | --- | --- |
 | `FR-AN-01` | Pipeline uses `$match`, `$group` and `$project`. | MVP | `ASG` `CH-1`. |
-| `FR-AN-02` | Compute total revenue per doctor. | MVP | `ASG` `CH-1`. Zero until `PAY` exists — see `Q-08`. |
+| `FR-AN-02` | Compute total **recorded** revenue per doctor. | MVP | `ASG` `CH-1`. **`Q-08` resolved:** returns a real `0` until `PAY` exists; the UI must label payment analytics as unavailable rather than implying no earnings. |
 | `FR-AN-03` | Compute monthly appointment volume per doctor. | MVP | `ASG` `CH-1`. |
 | `FR-AN-04` | Compute average patient rating per doctor. | MVP | `ASG` `CH-1`; depends on `REVIEW`. |
 | `FR-AN-05` | Operator sees only their own analytics. | MVP | `CH-3`. |
@@ -372,7 +372,7 @@ Assignment ref `P-8`.
 | `FR-CON-01` | Contact form with name, email, subject, message. | MVP | `ASG` `P-8`. |
 | `FR-CON-02` | Support ticket submission persisted to MongoDB. | MVP | `ASG` `P-8`. |
 | `FR-CON-03` | Support hotlines and emergency helpline displayed. | MVP | `ASG` `P-8`. Realistic values required (`M-5`). |
-| `FR-CON-04` | Interactive map of the facility/office. | MVP | `ASG` `P-8`. Provider choice (§9 `Q-09`). |
+| `FR-CON-04` | Interactive map of the facility/office. | MVP | `ASG` `P-8`. **`Q-09` resolved: OpenStreetMap** (Leaflet) — no API key required. |
 | `FR-CON-05` | Admin can list and manage support tickets. | MVP | `ASG` `P-8` ("support ticket submission" + `D-3` platform oversight). |
 
 ### 2.17 `SITE` — Public website
@@ -451,7 +451,9 @@ Architectural consequence today: `Appointment` carries a **nullable** payment re
 `REC` Two-stage design: appointments pipeline and reviews pipeline, combined server-side, to keep each
 pipeline readable and index-friendly.
 
-**Constraint:** `revenue` is `0` until `PY*` exists. It must be reported as `0`, never estimated (`Q-08`, `BR-40`).
+**Constraint (approved, `Q-08`):** `revenue` is the **actual recorded total**. Until `PY*` exists it is `0`, and the
+UI must state that payment analytics are unavailable until payment integration — never an estimate, never a
+placeholder (`BR-40`).
 
 ### 3.2 `CH-2` — Slot collision & double-booking prevention
 
@@ -473,15 +475,18 @@ is the single most important correctness guarantee in the booking flow.
 
 | Aspect | Definition |
 | --- | --- |
-| Identity | Validated per request against the session store — never reconstructed from client input. |
+| Identity | Validated per request — a session cookie **or** a Bearer JWT (both issued by Better Auth), resolved through one `resolveAuthContext()` entry point. Never reconstructed from client input, and the role is always re-derived server-side (`06-jwt-authentication-approach.md` §6.1). |
 | `401` | No/invalid/expired credential. |
 | `403` | Authenticated but lacking the required role or ownership. |
 | `404` | Used instead of `403` where existence disclosure is itself sensitive (other patients' records) — doc 02 `BR-12`. |
 | Ownership | Row-level check on `patientId` / `doctorId` / `clinicId` derived from the session, never the body. |
 | Escalation prevention | `role` is server-owned and not writable by API input; `ADMIN` is unreachable from registration. |
 
-**`ASG` says "JWT".** The project uses Better Auth session cookies. See §9 `Q-01` — the *intent* (server-side
-role middleware, 401/403, no trust in client-supplied roles) is fully met; the literal mechanism differs.
+**`ASG` says "JWT".** **`Q-01` resolved:** the project keeps Better Auth and enables its official **JWT plugin**, so
+`/api/auth/token` mints JWTs verified against `/api/auth/jwks`. The API accepts either the session cookie or a
+`Bearer` JWT and resolves both through a **single** authorization layer (`requireAuth` / `requireRole`). No second
+authentication system is introduced. Full design, security analysis and test plan:
+`06-jwt-authentication-approach.md`.
 
 ### 3.4 `CH-4` — Compound query, pagination & filtering
 
@@ -507,7 +512,7 @@ here. The rules below are functional/domain rules introduced by this document.
 | --- | --- | --- |
 | `BR-38` | Unverified, suspended or rejected doctors never appear in search results and cannot receive bookings. | Filtered in the query, not the view. |
 | `BR-39` | A patient reads only their own records, appointments, payments and reviews. | Direct URL/ID guess returns `404`. |
-| `BR-40` | No booking is ever presented as payment-confirmed while `PAY` is deferred. No revenue is estimated or fabricated; unavailable figures render an explicit empty/"not yet available" state. | Operator with zero appointments sees `0`, not a placeholder number. |
+| `BR-40` | **No fabricated revenue (approved).** No booking is presented as payment-confirmed while `PAY` is deferred. Revenue is reported as the **actual recorded total — `0`** — and the UI must state that payment analytics are unavailable until payment integration. Values are never estimated, extrapolated or placeholder-filled. | Operator with zero appointments sees `0` labelled as such, not a fabricated figure. |
 | `BR-41` | Trust metrics and testimonials must come from real data or be explicitly labelled as illustrative. | Prevents `M-5` (zero lorem ipsum) violations. |
 | `BR-42` | Patients and clinics cannot create or modify doctor schedules. A doctor cannot modify another doctor's schedules. | Enforced by session-derived `doctorId`. |
 | `BR-43` | Slot times must be in the future and `start < end`. | Rejected at `VAL-09`/`VAL-10`. |
@@ -530,7 +535,7 @@ here. The rules below are functional/domain rules introduced by this document.
 | `VAL-02` | `email` | RFC-shaped address, lowercased, unique |
 | `VAL-03` | `phone` | Optional; E.164 or local format, digits/+/- /space |
 | `VAL-04` | `bio` | Optional, ≤500 chars, plain text (no HTML) |
-| `VAL-05` | `password` | `ASG` min 6 + ≥1 uppercase + ≥1 lowercase (§9 `Q-02`) |
+| `VAL-05` | `password` | **Resolved (`Q-02`):** minimum **6** characters, at least **one uppercase** and **one lowercase** letter — exactly as the assignment specifies |
 | `VAL-06` | `imageUrl` | Valid absolute URL, https, allowlisted host (`BR-51`) |
 | `VAL-07` | `consultationFee` | Number, ≥0, ≤100000, 2-decimal precision |
 | `VAL-08` | `department` / `specialty` | Must reference an existing reference document |
@@ -642,24 +647,44 @@ gateway. Confirm in `Q-11` whether it stays optional-now or waits for `PAY`.
 
 ---
 
-## 9. Unresolved decisions
+## 9. Decisions register
+
+All previously open questions now have a recorded decision. **Resolved** items are binding and are reflected
+throughout this document, doc 04 and doc 05. **Open** items remain unanswered.
+
+### 9.1 Resolved
+
+| ID | Question | **Decision** (approved) | Consequence |
+| --- | --- | --- | --- |
+| `Q-01` | `CH-3` specifies JWT; project uses session cookies | **Keep Better Auth. Use its JWT plugin** — no second auth system. Full design in `06-jwt-authentication-approach.md`. | `CH-3` satisfied by a JWKS-verified JWT credential alongside the session cookie; one authorization layer. |
+| `Q-02` | Password rule conflict (≥8/no-case vs brief's ≥6 + upper + lower) | **Follow the assignment exactly:** minimum **6** characters, at least **one uppercase** and **one lowercase** letter. | `VAL-05` and `FR-AUTH-08` updated; `emailAndPassword.minPasswordLength` changes from 8 → 6 and a case check is added. |
+| `Q-03` | Google OAuth credentials absent | **Use Google OAuth.** | Decision recorded. ⚠️ **No credentials exist in the environment** — `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are empty in `.env` and every other env file. Login stays disabled until they are supplied (§9.3). |
+| `Q-04` | Avatar upload host | **ImgBB.** | `FR-USER-02` confirmed; `IMGBB_API_KEY` required at implementation time. |
+| `Q-05` | Clinic-as-operator clinical access | **Restricted clinic access approved.** Clinics manage scheduling and relevant appointment operations but **cannot access private clinical records by default**. | `FR-CLIN-06` and `FR-REC-07` resolved; doc 02 `BR` §5.2-3 stands unchanged. `D-2.2` narrowed accordingly. |
+| `Q-06` | Payment-dependent UI while `PAY` is deferred | **Honest empty state + "unavailable until payment integration"** messaging. | `FR-DP-07`, `FR-DA-10`. |
+| `Q-08` | Revenue in `CH-1`/`D-2.3`/`D-3.2` while payments are deferred | **No fabricated revenue.** Show **zero recorded revenue** and clearly state that payment analytics are unavailable until payment integration. | `BR-40` restated below; aggregation still implemented and returns a real `0`. |
+| `Q-09` | Map provider for `P-8` | **OpenStreetMap** (Leaflet). | `FR-CON-04` confirmed; no API key needed. |
+| `Q-13` | Test credentials for the README | **Prepare demo credentials during deployment.** | Admin (`admin@caresync.com`), plus seeded Doctor/Operator and Patient accounts, created as part of the deployment step (`SUB-1`). |
+| `Q-15` | UI component library | **Deferred until UI/UX planning.** | `ST-2` remains open; no component library is selected in this phase. |
+
+### 9.2 Still open
 
 | ID | Question | Options | Recommendation |
 | --- | --- | --- | --- |
-| `Q-01` | `CH-3` specifies JWT; the project uses Better Auth session cookies. | (a) Keep sessions, document the deviation; (b) add Better Auth's JWT plugin and accept JWTs on API routes; (c) both. | (a) now, (b) only if the grader requires the literal term. |
-| `Q-02` | Password rule conflict: brief says ≥6 + upper + lower; current config is ≥8 with no case rule. | (a) Keep ≥8, add case rules; (b) match ≥6 exactly. | (a) — a superset that satisfies the brief. |
-| `Q-03` | Google OAuth credentials are absent, so social login is disabled. | (a) Provide credentials; (b) ship disabled with a clear message. | (a) — needed for `AU-4` to be graded as complete. |
-| `Q-04` | Avatar upload requires an ImgBB API key (`P-9`). | (a) Provide key; (b) allow URL paste only; (c) alternative host. | (a). |
-| `Q-05` | Clinic-as-operator clinical access: `D-2.2` implies patient history access, but doc 02 forbids clinics seeing clinical content. | (a) Clinic sees scheduling/queue only; (b) clinic sees records for its own appointments; (c) clinic is treated identically to a doctor. | (a) — preserves the privacy boundary; needs your sign-off since it narrows `D-2.2`. |
-| `Q-06` | Payment-dependent UI (`D-1.2`, `D-3.3`) while `PAY` is deferred. | (a) Hide; (b) show honest empty state; (c) show "coming soon". | (b) + (c) combined. |
-| `Q-07` | Does a booking require operator confirmation, or auto-confirm? | (a) Always operator-confirmed; (b) auto-confirm if slot is free; (c) per-doctor setting. | (a) — matches the Pending/Confirmed badges in `D-1.1`. |
-| `Q-08` | `CH-1` requires "total revenue" but payments are deferred. | (a) Aggregate a nullable `amount` field, returning `0` until `PY*`; (b) omit revenue; (c) show appointment *volume* only. | (a) — satisfies the pipeline requirement now and becomes real later, with no fabrication. |
-| `Q-09` | Interactive map provider for `P-8`. | (a) Google Maps embed (key); (b) OpenStreetMap/Leaflet (no key); (c) static image. | (b) — avoids another keyed dependency. |
+| `Q-07` | Does a booking require operator confirmation, or auto-confirm? | (a) Always operator-confirmed; (b) auto-confirm if the slot is free; (c) per-doctor setting. | (a) — matches the Pending/Confirmed badges in `D-1.1`. |
 | `Q-10` | "AI Health Assistant" is a navbar link and a "How It Works" step while `AI` is deferred. | (a) Visible with "coming soon"; (b) hidden until implemented; (c) omit from nav. | (a) — keeps the required nav structure (`L-1`) honest. |
-| `Q-11` | Is the PDF consultation invoice (`O-2`) payable-adjacent and therefore deferred? | (a) Optional now, receipt without gateway; (b) defer with `PAY`. | (a). |
+| `Q-11` | Is the PDF consultation invoice (`O-2`) payment-adjacent and therefore deferred? | (a) Optional now, receipt without a gateway; (b) defer with `PAY`. | (a). |
 | `Q-12` | "Diagnostic centers" appear in the overview but have no role in `AU-2`. | (a) Treat as a clinic subtype; (b) out of scope; (c) future provider type. | (a) — a clinic may declare diagnostic services; no new role. |
-| `Q-13` | Test credentials for the README: admin is given (`admin@caresync.com` / `Admin@1234`); doctor and patient are not. | (a) Seed demo doctor + patient with fixed credentials; (b) document self-registration. | (a) — the README explicitly requires three sets. |
 | `Q-14` | Trust metrics (`P-5`) are stated as "e.g. 10,000+ Consultations". | (a) Compute from live data; (b) label as illustrative. | (a) where possible, else (b) — `BR-41`. |
+| `Q-16` | `CH-3` token scope: accept cookie **or** JWT everywhere, or require Bearer for `/api/admin/*`? | (a) Either credential everywhere; (b) Bearer-only for admin routes. | (a); tighten to (b) only if the grader requires exclusivity. |
+
+### 9.3 Blockers introduced by these decisions
+
+| Blocker | Detail | Unblocks |
+| --- | --- | --- |
+| **Google OAuth credentials** | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are empty in `.env`, `.env.example` and the frontend `.env`. The decision to use Google is recorded, but `FR-AUTH-05` cannot be enabled or tested until real values are supplied. | `AU-4`, `FR-AUTH-05` |
+| **ImgBB API key** | `IMGBB_API_KEY` is not present. | `P-9`, `FR-USER-02` |
+| **Password policy change** | Current Better Auth config enforces ≥8 with no case rule. It must be changed to ≥6 + upper + lower — a config edit at implementation time, not a documentation change. | `AU-5`, `FR-AUTH-08` |
 
 ---
 
