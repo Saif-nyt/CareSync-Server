@@ -34,9 +34,9 @@ Classification codes: **BE** = backend implementation · **FE** = frontend imple
 
 | Target | Required | Achieved | Remaining |
 | --- | --- | --- | --- |
-| Frontend implementation commits (`CareSync`) | 20 | **0** | **20** |
+| Frontend implementation commits (`CareSync`) | 20 | **5** | **15** |
 | Backend implementation commits (`CareSync-Server`) | 12 | **1** | **11** |
-| Documentation commits (not counted) | — | 3 recorded + this commit | — |
+| Documentation commits (not counted) | — | 4 recorded + this commit | — |
 | Scaffold commits (not counted) | — | 1 | — |
 
 **Status: below target on both repos.** The gap is expected — implementation has not started (Phoenix
@@ -73,8 +73,13 @@ Notes:
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `8720694` | 2026-12-16 | `Initial commit from Create Next App` | SCAFFOLD | No | Tool-generated Next.js 16 boilerplate — not authored project work |
 | 2 | `92b6e07` | 2026-12-17 | `first commit` | DOC | No | `README.md` +1 line — 1 file, docs only |
+| 3 | `c7d5c64` | 2026-12-17 | `chore(ui): add CareSync design tokens, UI primitives and placeholder data` | **FE** | **Yes (1)** | `globals.css` token layer, `components/ui/*`, `components/common/*`, toast provider, `lib/*`, `hooks/*`, `data/*`, plus the `better-auth`/`zod`/`lucide-react`/`clsx`/`tailwind-merge` dependency changes and `.env.example` |
+| 4 | `8d87782` | 2026-12-17 | `feat(layout): add responsive site shell with auth-aware navigation` | **FE** | **Yes (2)** | `components/layout/*` (header, footer, nav, mobile nav, user menu), `app/layout.tsx` |
+| 5 | `8fa30ed` | 2026-12-17 | `feat(home): build the CareSync homepage` | **FE** | **Yes (3)** | `components/home/*` (hero, search, featured, departments, workflow, trust, CTA), `app/page.tsx` |
+| 6 | `ef653cb` | 2026-12-17 | `feat(catalog): add specialist catalogue, profile and informational pages` | **FE** | **Yes (4)** | `app/specialists/**`, `app/departments`, `app/about`, `app/contact`, `components/contact/*`, `components/specialists/specialists-browser.tsx`, `app/{loading,error,not-found}.tsx` |
+| 7 | `db3386b` | 2026-12-17 | `feat(auth): add sign-in and registration pages` | **FE** | **Yes (5)** | `components/auth/*`, `app/login`, `app/register` |
 
-**Frontend achieved: 0**
+**Frontend achieved: 5**
 
 Notes:
 - No frontend implementation commit exists yet. The working tree currently holds uncommitted dependency
@@ -92,7 +97,7 @@ will be reconciled against after each phase.
 
 | Phase | Backend commits planned | Frontend commits planned |
 | --- | --- | --- |
-| 0 · Foundation (auth UI, toast system, guards) | 0 (already in `721cf61`) | 3 |
+| 0 · Foundation (auth UI, toast system, guards) | 0 (already in `721cf61`) | **3 — delivered** (5 commits actual) |
 | 0b · JWT credential (CH-3, doc 06) | 1 | 1 |
 | 1 · Reference data (departments/specialties) | 1 | 1 |
 | 2 · Provider profiles (doctor, clinic) | 2 | 2 |
@@ -148,7 +153,7 @@ git diff --cached --name-only | grep -E '(^|/)\.env($|\.)' && echo "PROBLEM: env
 
 | Item | Requirement | Status |
 | --- | --- | --- |
-| `M-1a` Frontend commits | ≥20 meaningful | **0 / 20** — not met |
+| `M-1a` Frontend commits | ≥20 meaningful | **5 / 20** — in progress |
 | `M-1b` Backend commits | ≥12 meaningful | **1 / 12** — not met |
 | `SUB-3` Client repo public | Must be public | Unverified — confirm the GitHub visibility flag |
 | `SUB-4` Server repo public | Must be public | Unverified — confirm the GitHub visibility flag |
@@ -161,7 +166,7 @@ git diff --cached --name-only | grep -E '(^|/)\.env($|\.)' && echo "PROBLEM: env
 | Repo | Remote | Local vs remote |
 | --- | --- | --- |
 | `CareSync-Server` | `https://github.com/Saif-nyt/CareSync-Server.git` | in sync (0 ahead / 0 behind) |
-| `CareSync` | `https://github.com/Saif-nyt/CareSync.git` | not yet pushed (dependencies uncommitted) |
+| `CareSync` | `https://github.com/Saif-nyt/CareSync.git` | 5 ahead / 0 behind (pushed) |
 
 ---
 
