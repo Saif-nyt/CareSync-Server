@@ -34,31 +34,38 @@ Planned for later stages: **MongoDB** (Mongoose) and **Better Auth**.
 
 ```text
 Assignment 10/
+├── index.ts                    # SINGLE entry point: Express init, middleware,
+│                               # route registration, server start, shutdown
 ├── src/
 │   ├── config/
+│   │   ├── auth.ts             # Better Auth instance (MongoDB adapter, roles)
+│   │   ├── database.ts         # shared MongoClient + Db helpers
 │   │   ├── env.ts              # Zod-validated environment configuration
 │   │   └── index.ts            # config barrel
-│   ├── modules/
-│   │   └── health/             # first feature module (the template for others)
-│   │       ├── health.controller.ts
-│   │       ├── health.routes.ts
-│   │       └── index.ts
+│   ├── controllers/            # HTTP concerns only (parse, authorize, respond)
+│   │   ├── account.controller.ts
+│   │   └── health.controller.ts
+│   ├── services/               # business logic + persistence
+│   │   └── account.service.ts
+│   ├── routes/                 # routers, mounted from index.ts
+│   │   ├── account.routes.ts
+│   │   └── health.routes.ts
 │   ├── middlewares/
-│   │   ├── error-handler.ts    # central error handler + error normalization
-│   │   ├── not-found.ts        # 404 handler for unmatched routes
+│   │   ├── auth.middleware.ts  # requireAuth / requireRole / optionalAuth
+│   │   ├── error-handler.ts    # central error handler + normalization
+│   │   ├── not-found.ts        # JSON 404 for unmatched routes
 │   │   └── index.ts
-│   ├── routes/
-│   │   └── index.ts            # API router, mounts every module under /api
 │   ├── utils/
 │   │   ├── api-error.ts        # ApiError with HTTP status helpers
 │   │   ├── api-response.ts     # sendSuccess / sendError envelope helpers
 │   │   ├── async-handler.ts    # async route wrapper
 │   │   ├── logger.ts           # minimal leveled logger
 │   │   └── index.ts
-│   ├── types/
-│   │   └── index.ts            # shared application types
-│   ├── app.ts                  # Express app factory (middleware pipeline)
-│   └── server.ts               # entry point, graceful shutdown
+│   └── types/
+│       ├── auth.ts             # roles, provider types, verification states
+│       ├── express.d.ts        # `req.auth` augmentation
+│       └── index.ts            # shared application types
+├── docs/
 ├── .env.example
 ├── .gitignore
 ├── package.json
@@ -66,23 +73,20 @@ Assignment 10/
 └── README.md
 ```
 
-### Adding a feature module
+### Adding a feature
 
-Each future feature lives in its own folder under `src/modules/<feature>` and
-exposes a router. To wire one up:
+Each feature gets a router in `src/routes/`, a controller in `src/controllers/`
+and any persistence in `src/services/`. Register the router in `index.ts`:
 
 ```ts
-// src/modules/<feature>/index.ts
-export { <feature>Routes } from './<feature>.routes.js';
+import { appointmentRoutes } from './src/routes/appointment.routes.js';
 
-// src/routes/index.ts
-import { <feature>Routes } from '../modules/<feature>/index.js';
-apiRouter.use('/<feature>', <feature>Routes);
+app.use('/api/appointments', appointmentRoutes);
 ```
 
-Reserved module names: `auth`, `users`, `doctors`, `clinics`, `departments`,
-`specialties`, `verifications`, `availability`, `appointments`, `payments`,
-`records`, `reviews`, `assistant`, `analytics`, `notifications`.
+Reserved features: `users`, `doctors`, `clinics`, `departments`, `specialties`,
+`verifications`, `availability`, `appointments`, `payments`, `records`,
+`reviews`, `assistant`, `analytics`, `notifications`.
 
 ---
 

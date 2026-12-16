@@ -1,0 +1,148 @@
+/**
+ * Better Auth server instance.
+ *
+ * This is the single source of truth for authentication. There is deliberately
+ * no second, hand-rolled auth system: sessions, password hashing, cookies and
+ * OAuth all belong to Better Auth, and MongoDB is the only store.
+ *
+ * Roles are *server-owned*. A client may choose `providerType` (PATIENT /
+ * DOCTOR / CLINIC), but `role` and `verificationStatus` are derived on the
+ * server in `databaseHooks.user.create.before` and are marked `input: false`,
+ * so they can never be written by a request body.
+ */
+
+import { betterAuth } from 'better-auth';
+import { mongodbAdapter } from 'better-auth/adapters/mongodb';
+import { APIError } from 'better-auth/api';
+
+import { getDb } from './database.js';
+import { env } from './env.js';
+import {
+  PROVIDER_TYPES,
+  ROLES,
+  VERIFICATION_STATUSES,
+  isProviderType,
+  resolveRole,
+  resolveVerificationStatus,
+  type ProviderType,
+} from '../types/auth.js';
+
+const db = getDb();
+
+/**
+ * Google is only wired up when both credentials exist. Without them the
+ * provider is absent rather than broken: the API reports `googleEnabled: false`
+ * and the UI hides the button.
+ */
+const socialProviders = env.googleOAuthEnabled
+  ? {
+      google: {
+        clientId: env.GOOGLE_CLIENT_ID as string,
+        clientSecret: env.GOOGLE_CLIENT_SECRET as string,
+        prompt: 'select_account' as const,
+      },
+    }
+  : {};
+
+export const auth = betterAuth({
+  appName: 'CareSync',
+  baseURL: env.BETTER_AUTH_URL,
+  secret: env.BETTER_AUTH_SECRET,
+
+  // Standalone MongoDB has no transactions, so the client is intentionally not
+  // passed to the adapter (per Better Auth's MongoDB adapter guidance).
+  database: mongodbAdapter(db),
+
+  // Browser origins allowed to drive the auth endpoints.
+  trustedOrigins: [...env.frontendOrigins],
+
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
+    maxPasswordLength: 128,
+    // Registration returns a session immediately; the UI then routes by role.
+    autoSignIn: true,
+  },
+
+  socialProviders,
+
+  user: {
+    additionalFields: {
+      /** Capability label. Server-owned: never accepted from a request body. */
+      role: {
+        type: [...ROLES],
+        required: false,
+        defaultValue: 'USER',
+        input: false,
+      },
+      /** What kind of account this is. Chosen by the user at registration. */
+      providerType: {
+        type: [...PROVIDER_TYPES],
+        required: false,
+        defaultValue: 'PATIENT',
+        input: true,
+      },
+      /** Operator onboarding state. Server-owned. */
+      verificationStatus: {
+        type: [...VERIFICATION_STATUSES],
+        required: false,
+        defaultValue: 'NOT_REQUIRED',
+        input: false,
+      },
+    },
+  },
+
+  session: {
+    /** 7 days of persistent session, refreshed at most once per day. */
+    expiresIn: 60 * 60 * 24 * 7,
+    updateAge: 60 * 60 * 24,
+  },
+
+  advanced: {
+    defaultCookieAttributes: {
+      httpOnly: true,
+      sameSite: 'lax',
+      // `Secure` requires HTTPS. Better Auth would otherwise force it whenever
+      // NODE_ENV is production, which breaks plain-HTTP local runs.
+      secure: env.isProduction,
+      path: '/',
+    },
+  },
+
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (user) => {
+          const requested = (user as Record<string, unknown>).providerType;
+
+          // Reject unknown values instead of silently downgrading them.
+          if (requested !== undefined && !isProviderType(requested)) {
+            throw new APIError('BAD_REQUEST', {
+              message: 'Invalid account type. Expected PATIENT, DOCTOR or CLINIC.',
+            });
+          }
+
+          const providerType: ProviderType = requested ?? 'PATIENT';
+
+          return {
+            data: {
+              ...user,
+              providerType,
+              role: resolveRole(providerType),
+              verificationStatus: resolveVerificationStatus(providerType),
+            },
+          };
+        },
+      },
+    },
+  },
+});
+
+/**
+ * Session types, inferred from the configured Better Auth instance.
+ *
+ * Better Auth surfaces `additionalFields` as optional values, so authorization
+ * code normalizes them with the helpers in `types/auth.ts` before comparing.
+ */
+export type AuthSession = typeof auth.$Infer.Session;
+export type AuthUser = AuthSession['user'];
