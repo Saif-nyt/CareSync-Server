@@ -3,8 +3,9 @@
     /* Language & runtime target */
     "target": "ES2023",
     "lib": ["ES2023"],
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    /* Node ESM output with bundler-style package export resolution used by Vercel's TS builder. */
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "types": ["node"],
 
     /* Emit */
