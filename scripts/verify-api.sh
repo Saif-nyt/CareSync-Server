@@ -191,6 +191,25 @@ REVIEW_BODY=$(printf '{"appointmentId":"%s","rating":5,"comment":"Very thorough 
 check "review before completion -> 403" 403 "$(status -X POST $B/api/reviews -H "$CT" -H "$O" -b "$T/pat.jar" -d "$REVIEW_BODY")"
 RX_BODY=$(printf '{"appointmentId":"%s","items":[{"medicine":"Amlodipine 5mg","dosage":"1 tablet daily","duration":"30 days"}]}' "$APP2")
 check "prescription before consultation -> 400" 400 "$(status -X POST $B/api/records/prescriptions -H "$CT" -H "$O" -b "$T/doc.jar" -d "$RX_BODY")"
+
+echo "  -- consultation completion, reviews and moderation --"
+check "doctor starts consultation" 200 "$(status -X PATCH $B/api/appointments/$APP2/status -H "$CT" -H "$O" -b "$T/doc.jar" -d '{"status":"IN_PROGRESS"}')"
+check "doctor completes consultation" 200 "$(status -X PATCH $B/api/appointments/$APP2/status -H "$CT" -H "$O" -b "$T/doc.jar" -d '{"status":"COMPLETED"}')"
+check "patient reviews completed consultation" 201 "$(status -X POST $B/api/reviews -H "$CT" -H "$O" -b "$T/pat.jar" -d "$REVIEW_BODY")"
+REVIEW_ID=$(jget "['data']['_id']")
+check "doctor answers patient review" 200 "$(status -X POST $B/api/reviews/$REVIEW_ID/reply -H "$CT" -H "$O" -b "$T/doc.jar" -d '{"reply":"Thank you for the kind feedback."}')"
+status $B/api/analytics/operator -b "$T/doc.jar" >/dev/null
+check "visible review counted in analytics" 1 "$(jget "['data']['totals']['ratingCount']")"
+status $B/api/admin/reviews -b "$T/admin.jar" >/dev/null
+check "admin review list includes new review" yes "$(BODY_FILE="$T/body.json" REVIEW_ID="$REVIEW_ID" python3 -c 'import json, os; items = json.load(open(os.environ["BODY_FILE"]))["data"]["items"]; print("yes" if any(i["_id"] == os.environ["REVIEW_ID"] for i in items) else "no")')"
+check "admin hides review" 200 "$(status -X PATCH $B/api/admin/reviews/$REVIEW_ID -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"hidden":true}')"
+status $B/api/reviews/doctor/$DOC_ID >/dev/null
+check "hidden review removed from public list" 0 "$(BODY_FILE="$T/body.json" APP="$APP2" python3 -c 'import json, os; items = json.load(open(os.environ["BODY_FILE"]))["data"]["items"]; print(sum(1 for i in items if i["appointmentId"] == os.environ["APP"]))')"
+status $B/api/analytics/operator -b "$T/doc.jar" >/dev/null
+check "hidden review excluded from analytics" 0 "$(jget "['data']['totals']['ratingCount']")"
+check "admin restores review" 200 "$(status -X PATCH $B/api/admin/reviews/$REVIEW_ID -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"hidden":false}')"
+status $B/api/admin/audit-logs -b "$T/admin.jar" >/dev/null
+check "review moderation audited" yes "$(BODY_FILE="$T/body.json" REVIEW_ID="$REVIEW_ID" python3 -c 'import json, os; items = json.load(open(os.environ["BODY_FILE"]))["data"]["items"]; acts = {i["action"] for i in items if i.get("targetId") == os.environ["REVIEW_ID"]}; print("yes" if "REVIEW_HIDDEN" in acts and "REVIEW_RESTORED" in acts else "no")')"
 check "patient updates own profile" 200 "$(status -X PATCH $B/api/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"phone":"+8801711000111","bio":"Managing hypertension with a monthly review."}')"
 check "profile read returns full details" 200 "$(status $B/api/profile/me -b "$T/pat.jar")"
 check "profile read includes saved phone" "+8801711000111" "$(jget "['data']['phone']")"

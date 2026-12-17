@@ -8,6 +8,7 @@ import { recordAudit, listAuditLogs } from '../../services/audit.service.js';
 import { normalizeAccountStatus, normalizeRole, ROLES } from '../../types/auth.js';
 import { ApiError, asyncHandler, sendSuccess } from '../../utils/index.js';
 import { listDoctorsForAdmin, setVerification, syncDoctorAccountStatus } from '../doctors/doctors.service.js';
+import { listAllReviews, setReviewHidden } from '../reviews/reviews.service.js';
 
 /* -------------------------------------------------------------------------- */
 /* Practitioner verification                                                  */
@@ -198,6 +199,39 @@ async function getAudit(req: Request, res: Response): Promise<void> {
   sendSuccess(res, { statusCode: 200, message: 'Audit log', data: { items } });
 }
 
+/* -------------------------------------------------------------------------- */
+/* Review moderation                                                          */
+/* -------------------------------------------------------------------------- */
+
+async function listReviewsController(req: Request, res: Response): Promise<void> {
+  const limit = parseLimit(req.query.limit, 100, 200);
+  const items = await listAllReviews(limit);
+  sendSuccess(res, { statusCode: 200, message: 'Reviews', data: { items } });
+}
+
+const reviewModerationSchema = z.object({ hidden: z.boolean() });
+
+async function moderateReviewController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const body = validatedBody<{ hidden: boolean }>(res);
+  const review = await setReviewHidden(String(req.params.id), body.hidden);
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: body.hidden ? 'REVIEW_HIDDEN' : 'REVIEW_RESTORED',
+    targetType: 'REVIEW',
+    targetId: review._id,
+    meta: { doctorId: review.doctorId, appointmentId: review.appointmentId },
+  });
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: body.hidden ? 'Review hidden' : 'Review restored',
+    data: review,
+  });
+}
+
 export const adminRoutes: Router = Router();
 
 adminRoutes.use(requireAuth, requireAdmin);
@@ -213,3 +247,10 @@ adminRoutes.post('/users/:id/suspend', validate({ body: suspendSchema }), asyncH
 adminRoutes.post('/users/:id/reactivate', asyncHandler(reactivateUser));
 
 adminRoutes.get('/audit-logs', asyncHandler(getAudit));
+
+adminRoutes.get('/reviews', asyncHandler(listReviewsController));
+adminRoutes.patch(
+  '/reviews/:id',
+  validate({ body: reviewModerationSchema }),
+  asyncHandler(moderateReviewController),
+);

@@ -74,6 +74,11 @@ export async function listMyReviews(patientId: string): Promise<ReviewDocument[]
   return collection().find({ patientId }).sort({ createdAt: -1 }).toArray();
 }
 
+/** Admin moderation list — includes hidden reviews. */
+export async function listAllReviews(limit = 100): Promise<ReviewDocument[]> {
+  return collection().find().sort({ createdAt: -1 }).limit(limit).toArray();
+}
+
 /** Practitioner reply — never alters the rating (BR). */
 export async function replyToReview(doctorUserId: string, reviewId: string, reply: string): Promise<ReviewDocument> {
   const doctor = await getDoctorByUserId(doctorUserId);
