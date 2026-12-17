@@ -1,0 +1,263 @@
+import type { Filter } from 'mongodb';
+
+import { COLLECTIONS, db } from '../../db/collections.js';
+import { ApiError, newId, paginate, skipOf, type Paginated } from '../../utils/index.js';
+import { getDoctorByUserId } from '../doctors/doctors.service.js';
+import { claimSlot, getSlot, isDuplicateKey, releaseSlot } from '../slots/slots.service.js';
+import {
+  TRANSITIONS,
+  type AppointmentDocument,
+  type AppointmentListQuery,
+  type BookAppointmentInput,
+  type TransitionInput,
+} from './appointments.schema.js';
+
+const collection = () => db().collection<AppointmentDocument>(COLLECTIONS.appointments);
+
+/**
+ * Books a slot.
+ *
+ * Concurrency strategy (challenge CH-2):
+ *   1. claim the slot with an atomic `findOneAndUpdate` on `status: AVAILABLE`;
+ *   2. insert the appointment, protected by a unique partial index on `slotId`
+ *      covering the occupying statuses.
+ *
+ * If either step loses the race the caller receives `409` and the slot is put
+ * back, so no two confirmed appointments can share a slot.
+ */
+export async function bookAppointment(
+  patientId: string,
+  patientName: string,
+  input: BookAppointmentInput,
+): Promise<AppointmentDocument> {
+  const slot = await getSlot(input.slotId);
+
+  if (!slot) throw ApiError.notFound('That slot no longer exists.');
+  if (slot.status !== 'AVAILABLE') {
+    throw ApiError.conflict('That slot has just been booked. Please choose another time.');
+  }
+  if (slot.startAt.getTime() <= Date.now()) {
+    throw ApiError.badRequest('That slot is in the past. Please choose an upcoming time.');
+  }
+
+  // Reject a second active appointment for the same patient at the same time.
+  const clash = await collection().findOne({
+    patientId,
+    status: { $in: ['PENDING', 'CONFIRMED', 'IN_PROGRESS'] },
+    scheduledAt: slot.startAt,
+  });
+
+  if (clash) {
+    throw ApiError.conflict('You already have an appointment at that time.');
+  }
+
+  const claimed = await claimSlot(slot._id);
+
+  if (!claimed) {
+    throw ApiError.conflict('That slot has just been booked. Please choose another time.');
+  }
+
+  const now = new Date();
+  const document: AppointmentDocument = {
+    _id: newId(),
+    patientId,
+    patientName,
+    doctorId: slot.doctorId,
+    doctorUserId: slot.doctorUserId,
+    doctorName: slot.doctorName,
+    doctorDepartmentSlug: slot.departmentSlug,
+    clinicId: slot.clinicId ?? null,
+    slotId: slot._id,
+    scheduledAt: slot.startAt,
+    endAt: slot.endAt,
+    mode: input.mode ?? slot.mode,
+    fee: slot.fee,
+    status: 'PENDING',
+    reason: input.reason ?? null,
+    cancelledBy: null,
+    cancellationReason: null,
+    paymentStatus: 'NOT_APPLICABLE',
+    attendanceMarkedAt: null,
+    completedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  try {
+    await collection().insertOne(document);
+  } catch (error) {
+    await releaseSlot(slot._id);
+
+    if (isDuplicateKey(error)) {
+      throw ApiError.conflict('That slot has just been booked. Please choose another time.');
+    }
+    throw error;
+  }
+
+  return document;
+}
+
+export async function listForPatient(
+  patientId: string,
+  query: AppointmentListQuery,
+): Promise<Paginated<AppointmentDocument>> {
+  return list({ patientId }, query);
+}
+
+export async function listForDoctor(
+  doctorUserId: string,
+  query: AppointmentListQuery,
+): Promise<Paginated<AppointmentDocument>> {
+  const doctor = await getDoctorByUserId(doctorUserId);
+  if (!doctor) throw ApiError.badRequest('Create your practitioner profile first.');
+  return list({ doctorId: doctor._id }, query, { closestFirst: true });
+}
+
+export async function listAll(query: AppointmentListQuery): Promise<Paginated<AppointmentDocument>> {
+  return list({}, query);
+}
+
+async function list(
+  base: Filter<AppointmentDocument>,
+  query: AppointmentListQuery,
+  options?: { closestFirst?: boolean },
+): Promise<Paginated<AppointmentDocument>> {
+  const filter: Filter<AppointmentDocument> = { ...base };
+
+  if (query.status) filter.status = query.status;
+
+  if (query.scope === 'upcoming') {
+    filter.scheduledAt = { $gte: new Date() };
+    filter.status = query.status ?? { $in: ['PENDING', 'CONFIRMED', 'IN_PROGRESS'] };
+  } else if (query.scope === 'past') {
+    filter.$or = [
+      { scheduledAt: { $lt: new Date() } },
+      { status: { $in: ['COMPLETED', 'CANCELLED', 'NO_SHOW'] } },
+    ];
+  }
+
+  const direction = options?.closestFirst ? 1 : -1;
+
+  const [items, total] = await Promise.all([
+    collection()
+      .find(filter)
+      .sort({ scheduledAt: direction })
+      .skip(skipOf(query.page, query.limit))
+      .limit(query.limit)
+      .toArray(),
+    collection().countDocuments(filter),
+  ]);
+
+  return paginate(items, query.page, query.limit, total);
+}
+
+export async function getAppointmentById(id: string): Promise<AppointmentDocument | null> {
+  return collection().findOne({ _id: id });
+}
+
+export interface Actor {
+  userId: string;
+  role: 'USER' | 'OPERATOR' | 'ADMIN';
+}
+
+/** Row-level authorisation: patient owns it, operator treats it, admin oversees. */
+export async function assertCanView(appointment: AppointmentDocument, actor: Actor): Promise<void> {
+  if (actor.role === 'ADMIN') return;
+  if (appointment.patientId === actor.userId) return;
+
+  if (actor.role === 'OPERATOR') {
+    const doctor = await getDoctorByUserId(actor.userId);
+    if (doctor && doctor._id === appointment.doctorId) return;
+  }
+
+  // Do not leak existence of other patients' appointments.
+  throw ApiError.notFound('Appointment not found.');
+}
+
+export async function cancelAppointment(
+  appointment: AppointmentDocument,
+  actor: Actor,
+  reason: string,
+): Promise<AppointmentDocument> {
+  const isPatient = appointment.patientId === actor.userId;
+  const doctor = actor.role === 'OPERATOR' ? await getDoctorByUserId(actor.userId) : null;
+  const isDoctor = Boolean(doctor && doctor._id === appointment.doctorId);
+  const isAdmin = actor.role === 'ADMIN';
+
+  if (!isPatient && !isDoctor && !isAdmin) {
+    throw ApiError.notFound('Appointment not found.');
+  }
+
+  if (appointment.status === 'CANCELLED') {
+    throw ApiError.conflict('This appointment is already cancelled.');
+  }
+  if (appointment.status === 'COMPLETED' || appointment.status === 'NO_SHOW') {
+    throw ApiError.conflict('A finished appointment cannot be cancelled.');
+  }
+
+  if (isPatient && appointment.status === 'IN_PROGRESS') {
+    throw ApiError.conflict('This consultation has started. Contact support to resolve it.');
+  }
+
+  const cancelledBy = isPatient ? 'PATIENT' : isDoctor ? 'OPERATOR' : 'ADMIN';
+
+  const updated = await collection().findOneAndUpdate(
+    { _id: appointment._id, status: { $in: ['PENDING', 'CONFIRMED', 'IN_PROGRESS'] } },
+    { $set: { status: 'CANCELLED', cancelledBy, cancellationReason: reason, updatedAt: new Date() } },
+    { returnDocument: 'after' },
+  );
+
+  if (!updated) throw ApiError.conflict('This appointment changed while you were cancelling it.');
+
+  // Cancelling frees the slot for someone else (BR-45).
+  await releaseSlot(appointment.slotId);
+
+  return updated;
+}
+
+export async function transitionStatus(
+  appointment: AppointmentDocument,
+  actor: Actor,
+  input: TransitionInput,
+): Promise<AppointmentDocument> {
+  const doctor = actor.role === 'OPERATOR' ? await getDoctorByUserId(actor.userId) : null;
+  const isDoctor = Boolean(doctor && doctor._id === appointment.doctorId);
+  const isAdmin = actor.role === 'ADMIN';
+
+  if (!isDoctor && !isAdmin) {
+    throw ApiError.forbidden('Only the treating practitioner can change this appointment.');
+  }
+
+  if (input.status === 'CANCELLED') {
+    return cancelAppointment(appointment, actor, input.reason ?? 'Cancelled by practitioner.');
+  }
+
+  const allowed = TRANSITIONS[appointment.status].find((transition) => transition.to === input.status);
+  const actorKind = isAdmin ? 'ADMIN' : 'OPERATOR';
+
+  if (!allowed || !allowed.by.includes(actorKind)) {
+    throw ApiError.conflict(
+      `An appointment in "${appointment.status}" cannot move to "${input.status}".`,
+    );
+  }
+
+  const patch: Partial<AppointmentDocument> = { status: input.status, updatedAt: new Date() };
+
+  if (input.status === 'IN_PROGRESS') patch.attendanceMarkedAt = new Date();
+  if (input.status === 'COMPLETED') patch.completedAt = new Date();
+
+  const updated = await collection().findOneAndUpdate(
+    { _id: appointment._id, status: appointment.status },
+    { $set: patch },
+    { returnDocument: 'after' },
+  );
+
+  if (!updated) throw ApiError.conflict('This appointment changed while you were updating it.');
+
+  return updated;
+}
+
+/** Aggregation inputs for analytics (CH-1) — kept here so the shape stays owned. */
+export function appointmentsCollection() {
+  return collection();
+}
