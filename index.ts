@@ -113,6 +113,17 @@ export function createApp(): Express {
   // ---------------------------------------------------------------------------
   app.use('/api', rateLimit({ keyPrefix: 'api' }));
 
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      message: 'CareSync API is running',
+      data: {
+        status: 'healthy',
+        health: `${env.BETTER_AUTH_URL}/api/health`,
+      },
+    });
+  });
+
   app.use('/api/health', healthRoutes);
   app.use('/api/account', accountRoutes);
   app.use('/api/departments', departmentRoutes);
