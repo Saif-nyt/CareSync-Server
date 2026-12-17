@@ -1,96 +1,147 @@
-# CareSync API
+# CareSync API — Next-Gen Telehealth & Specialist Care Booking Platform
 
-Backend service for **CareSync — Next-Gen Telehealth & Specialist Care Booking Platform**.
+Backend API for **CareSync**, a role-based healthcare booking platform that connects patients with
+credential-verified doctors and clinics. It is a modular **Express 5 + TypeScript (ESM)** service
+backed by **MongoDB** and **Better Auth**, with server-side authorization for patients, operators
+(doctors and clinics) and administrators.
 
-This repository currently contains the **project initialization stage only**: a
-modular Express + TypeScript application skeleton with centralized configuration,
-security middleware, request parsing, JSON 404 handling, a central error handler
-and a health-check endpoint.
+---
 
-> **Status:** initialization. No database, no authentication and no feature
-> modules are implemented yet.
+## Live deployment
+
+| Surface | URL |
+| --- | --- |
+| Frontend (Vercel project) | https://care-sync-theta.vercel.app |
+| API (local development) | http://localhost:5001 |
+| Public API deployment | Pending — requires a hosted **MongoDB Atlas** `MONGODB_URI` and production environment variables on Render/Vercel |
+
+The API is fully runnable locally with the setup below. The frontend connects to
+`NEXT_PUBLIC_AUTH_URL=http://localhost:5001` in development; point it at the deployed API origin
+when a public API URL is provisioned.
+
+---
+
+## Test credentials
+
+Demo accounts present in the development database. All use the password policy (minimum 6
+characters, at least one uppercase and one lowercase letter).
+
+| Role | Email | Password | Notes |
+| --- | --- | --- | --- |
+| **Admin** | `admin@caresync.com` | `Admin@1234` | Provisioned on startup from `ADMIN_EMAIL` / `ADMIN_PASSWORD` |
+| **Doctor / Operator** | `dr.river.491730@example.com` | `Password123` | Verified practitioner with schedule, queue and appointment data |
+| **Patient** | `rina.92085@example.com` | `Password123` | Patient with appointments, medical records and a review |
+
+> These are demo credentials for evaluation. Rotate or replace them before any real deployment.
+> On a fresh database the administrator is created automatically from `ADMIN_EMAIL` and
+> `ADMIN_PASSWORD`; doctor and patient demo accounts can be registered through the frontend
+> (`/register?type=doctor` and `/register`), with the doctor approved from the admin workspace.
 
 ---
 
 ## Tech stack
 
-| Concern            | Choice                                   |
-| ------------------ | ---------------------------------------- |
-| Runtime            | Node.js (>= 20)                          |
-| Language           | TypeScript (ESM, `NodeNext` resolution)  |
-| HTTP framework     | Express 5                                |
-| Validation         | Zod                                      |
-| Security headers   | Helmet                                   |
-| CORS               | `cors`                                   |
-| Request logging    | Morgan + a small internal logger         |
-| Config             | `dotenv` + Zod-validated environment     |
-| Dev runner / build | `tsx` (watch) / `tsc`                    |
-
-Planned for later stages: **MongoDB** (Mongoose) and **Better Auth**.
+| Concern | Choice |
+| --- | --- |
+| Runtime | Node.js 20+ |
+| Language | TypeScript (ESM, `NodeNext` resolution) |
+| HTTP framework | Express 5 |
+| Database | MongoDB (`mongodb` driver) |
+| Authentication | Better Auth 1.x (session cookies + JWT/JWKS plugin) |
+| Validation | Zod 4 |
+| Security | Helmet, CORS allow-list, rate limiting, server-side role guards |
+| Logging | Morgan + small internal logger |
+| Dev / build | `tsx watch` / `tsc` |
 
 ---
 
-## Project structure
+## Key features
 
-```text
-Assignment 10/
-├── index.ts                    # SINGLE entry point: Express init, middleware,
-│                               # route registration, server start, shutdown
-├── src/
-│   ├── config/
-│   │   ├── auth.ts             # Better Auth instance (MongoDB adapter, roles)
-│   │   ├── database.ts         # shared MongoClient + Db helpers
-│   │   ├── env.ts              # Zod-validated environment configuration
-│   │   └── index.ts            # config barrel
-│   ├── controllers/            # HTTP concerns only (parse, authorize, respond)
-│   │   ├── account.controller.ts
-│   │   └── health.controller.ts
-│   ├── services/               # business logic + persistence
-│   │   └── account.service.ts
-│   ├── routes/                 # routers, mounted from index.ts
-│   │   ├── account.routes.ts
-│   │   └── health.routes.ts
-│   ├── middlewares/
-│   │   ├── auth.middleware.ts  # requireAuth / requireRole / optionalAuth
-│   │   ├── error-handler.ts    # central error handler + normalization
-│   │   ├── not-found.ts        # JSON 404 for unmatched routes
-│   │   └── index.ts
-│   ├── utils/
-│   │   ├── api-error.ts        # ApiError with HTTP status helpers
-│   │   ├── api-response.ts     # sendSuccess / sendError envelope helpers
-│   │   ├── async-handler.ts    # async route wrapper
-│   │   ├── logger.ts           # minimal leveled logger
-│   │   └── index.ts
-│   └── types/
-│       ├── auth.ts             # roles, provider types, verification states
-│       ├── express.d.ts        # `req.auth` augmentation
-│       └── index.ts            # shared application types
-├── docs/
-├── .env.example
-├── .gitignore
-├── package.json
-├── tsconfig.json
-└── README.md
-```
-
-### Adding a feature
-
-Each feature gets a router in `src/routes/`, a controller in `src/controllers/`
-and any persistence in `src/services/`. Register the router in `index.ts`:
-
-```ts
-import { appointmentRoutes } from './src/routes/appointment.routes.js';
-
-app.use('/api/appointments', appointmentRoutes);
-```
-
-Reserved features: `users`, `doctors`, `clinics`, `departments`, `specialties`,
-`verifications`, `availability`, `appointments`, `payments`, `records`,
-`reviews`, `assistant`, `analytics`, `notifications`.
+- **Authentication & roles** — Better Auth email/password sessions (httpOnly, credentialed cookies),
+  Google OAuth when configured, and a JWT plugin exposing `GET /api/auth/jwks` and
+  `GET /api/auth/token`. `role` (`USER`, `OPERATOR`, `ADMIN`), `providerType`
+  (`PATIENT`, `DOCTOR`, `CLINIC`) and `verificationStatus` are **derived by the server** on signup
+  and can never be set by a client. Passwords are validated server-side (6+ characters with upper
+  and lower case) through a Better Auth hook.
+- **Departments** — six seeded medical departments with search conditions; admins create, edit and
+  delete departments (deletions are blocked while practitioners are attached) with audit entries.
+- **Practitioner profiles** — doctors complete a professional profile (qualifications, registration
+  number, experience, fee, location, consultation modes, languages), add credential links, and are
+  re-queued for verification when their registration number changes.
+- **Clinic profiles** — clinic operator accounts manage their clinic's name, description, address,
+  contact details, hours and facilities. Profiles start `PENDING`, can be rejected with reviewer
+  notes, resubmitted, and approved; only verified active clinics appear in the public directory.
+- **Admin verification** — review queues for pending doctors and clinics, approve/reject with
+  reviewer notes; decisions update the linked user account and are written to the audit trail.
+- **User administration** — search/filter users, change roles (self-change blocked), suspend and
+  reactivate accounts. Suspension immediately revokes doctor/clinic listing visibility.
+- **Compound discovery search (CH-4)** — doctors searchable by free text, department, specialty,
+  location, fee range and mode, with allow-listed sorting and server-side pagination. Only verified,
+  active practitioners are returned.
+- **Availability slots (CH-2)** — doctors create, update and remove slots; overlapping and duplicate
+  start times are rejected with `409`.
+- **Booking & appointments** — patients book available slots; concurrent double-booking is prevented;
+  a role-aware transition matrix drives `PENDING → CONFIRMED → IN_PROGRESS → COMPLETED` plus
+  cancellation and no-show rules. Admin cancellations and status overrides are audited.
+- **Clinical records & prescriptions** — doctors write consultation notes and prescriptions only for
+  their own in-progress/completed consultations; patients read their own notes, prescriptions,
+  medical profile and symptom logs. Clinics have no clinical-record access.
+- **Reviews & moderation** — patients review completed appointments; doctors can reply once;
+  administrators list all reviews, hide/restore them, and hidden reviews are excluded from public
+  lists, doctor rating recomputation and analytics averages.
+- **Analytics (CH-1)** — MongoDB aggregation pipelines power operator and platform analytics
+  (appointments, completion counts, ratings, top specialties, monthly volume). Payment analytics is
+  explicitly reported as unavailable (`paymentAnalyticsAvailable: false`).
+- **Profile & support** — account profile updates, avatar uploads via ImgBB when configured, saved
+  specialists, contact/support tickets with admin resolution, and an append-only audit log.
+- **Not included in this build** — payment gateways and the AI health assistant are intentionally
+  excluded; no mock financial or AI data is generated.
 
 ---
 
-## Getting started
+## API surface
+
+All application responses use the envelope `{ success, message, data }`. Better Auth endpoints under
+`/api/auth/*` use Better Auth's own payload shapes.
+
+| Area | Base path | Highlights |
+| --- | --- | --- |
+| Health | `/api/health` | Liveness plus database connectivity |
+| Auth | `/api/auth/*` | Better Auth: `sign-up/email`, `sign-in/email`, `sign-out`, `get-session`, `change-password`, `reset-password`, `jwks`, `token`; optional `/callback/google` |
+| Account | `/api/account` | `GET /auth-options`, `GET /me`, `POST /operator-request` |
+| Departments | `/api/departments` | `GET` public; `POST`, `PATCH /:id`, `DELETE /:id` admin (audited) |
+| Doctors | `/api/doctors` | `GET /search`, `GET /:key`, `GET/PUT /me/profile`, `POST /me/credentials` |
+| Clinics | `/api/clinics` | `GET /` verified directory, `GET /:id` with affiliated doctors, `GET/PUT /me/profile` |
+| Slots | `/api/slots` | `GET /`, `GET /doctor/:doctorId`, `POST /`, `PATCH /:id`, `DELETE /:id` |
+| Appointments | `/api/appointments` | `POST /`, `GET /`, `GET /:id`, `POST /:id/cancel`, `PATCH /:id/status` |
+| Records | `/api/records` | `GET/PUT /me/profile`, `GET/POST /me/symptoms`, `GET /me`, `GET /appointment/:id`, `POST /consultation-note`, `POST /prescriptions` |
+| Reviews | `/api/reviews` | `GET /doctor/:doctorId`, `GET /me`, `POST /`, `POST /:id/reply` |
+| Profile | `/api/profile` | `GET /me`, `PATCH /`, `POST /avatar`, `GET/POST/DELETE /saved` |
+| Analytics | `/api/analytics` | `GET /operator`, `GET /platform` |
+| Contact | `/api/contact` | `POST /` public submission; `GET /`, `PATCH /:id` admin inbox |
+| Admin | `/api/admin` | `GET/POST` doctors verification, `GET/POST` clinics verification, users roles/suspend/reactivate, `GET /audit-logs`, `GET/PATCH` reviews moderation |
+
+### Authorization model
+
+- `USER` — patients: own appointments, records, profile, reviews and saved specialists.
+- `OPERATOR` — doctors and clinics. Doctors manage slots, queue and clinical records for their own
+  appointments. Clinics manage only their clinic profile; clinical records remain restricted.
+- `ADMIN` — verification queues, user management, departments, appointments oversight, review
+  moderation, support inbox, audit log and platform analytics. Admins cannot change or suspend
+  their own account from these endpoints.
+- **Better Auth JWT** — the JWT plugin issues standards-compliant JWTs verifiable through
+  `GET /api/auth/jwks`; the browser app primarily uses the signed httpOnly session cookie with
+  `credentials: "include"`.
+
+---
+
+## Local setup
+
+### Prerequisites
+
+- Node.js 20 or newer
+- npm
+- MongoDB running locally (`mongodb://127.0.0.1:27017/caresync`) or a MongoDB Atlas connection string
 
 ### 1. Install dependencies
 
@@ -98,110 +149,95 @@ Reserved features: `users`, `doctors`, `clinics`, `departments`, `specialties`,
 npm install
 ```
 
-### 2. Configure the environment
+### 2. Configure environment
 
 ```bash
 cp .env.example .env
 ```
 
-| Variable       | Required | Default                 | Description                                          |
-| -------------- | -------- | ----------------------- | ---------------------------------------------------- |
-| `NODE_ENV`     | no       | `development`           | `development` \| `test` \| `production`               |
-| `PORT`         | no       | `5001`                  | Port the HTTP server listens on                      |
-| `FRONTEND_URL` | no       | `http://localhost:3000` | CORS origin(s); comma-separated for multiple origins |
-| `DATABASE_URL` | no       | —                       | Reserved for the future MongoDB integration          |
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `NODE_ENV` | No | `development` | `development` \| `test` \| `production` |
+| `PORT` | No | `5001` | API port (5000 is taken by AirPlay on macOS) |
+| `FRONTEND_URL` | No | `http://localhost:3000` | Comma-separated CORS/trusted origins |
+| `MONGODB_URI` | **Yes** | — | MongoDB connection string including database name |
+| `BETTER_AUTH_URL` | **Yes** | `http://localhost:5001` | Public URL of this API (used in OAuth callbacks and auth config) |
+| `BETTER_AUTH_SECRET` | **Yes** | — | Signing secret, at least 32 characters (`openssl rand -base64 32`) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | No | — | Enables Google sign-in only when both are set |
+| `IMGBB_API_KEY` | No | — | Enables avatar uploads; blank returns an actionable `422` |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | No | — | Provisions the demo administrator on startup when both are set |
+| `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX` | No | `60000`, `120`, `20` | Global and auth rate-limit tuning |
 
-`FRONTEND_URL` is validated at startup: an invalid value aborts the process with
-a readable message instead of failing later at request time.
+Never commit `.env`; only `.env.example` belongs in git.
 
-`.env` is git-ignored. Only `.env.example` is committed — never put real secrets
-in it.
-
-### 3. Run
-
-```bash
-npm run dev        # development server with hot reload (tsx watch)
-npm run build      # compile TypeScript to dist/
-npm start          # run the compiled build (node dist/server.js)
-npm run typecheck  # type-check without emitting
-```
-
-The API is served from `http://localhost:5001` by default.
-
-> **Why not 5000?** On macOS the AirPlay Receiver (`ControlCenter`) listens on
-> port 5000 and replies `403 Forbidden` to every request, which makes the API
-> look broken. Port 5001 is the default here; set `PORT` to anything you like.
-> If a request returns `403` with `X-Apple-*` headers, another process owns the
-> port — check with `lsof -nP -iTCP:$PORT -sTCP:LISTEN`.
-
----
-
-## Response envelope
-
-Every response uses the same shape.
-
-Success:
-
-```json
-{
-  "success": true,
-  "message": "CareSync API is running",
-  "data": { "status": "healthy" }
-}
-```
-
-Failure:
-
-```json
-{
-  "success": false,
-  "message": "Route GET /api/nope not found"
-}
-```
-
----
-
-## Endpoints
-
-### `GET /api/health`
-
-Liveness probe.
+### 3. Run the API
 
 ```bash
-curl http://localhost:5001/api/health
+npm run dev          # tsx watch on http://localhost:5001
+# or
+npm run build && npm start
+npm run typecheck    # TypeScript check without emitting
 ```
 
-```json
-{
-  "success": true,
-  "message": "CareSync API is running",
-  "data": {
-    "status": "healthy"
-  }
-}
+Startup connects to MongoDB, ensures indexes, seeds departments and (when configured) the
+administrator account. On first run against an empty database, the six departments are seeded
+automatically.
+
+### 4. Verification scripts
+
+With MongoDB and the API running:
+
+```bash
+bash scripts/verify-api.sh      # end-to-end API checks (106 assertions)
+bash scripts/verify-booking.sh  # booking pipeline + collision checks (12 assertions)
 ```
 
-Any other path returns `404` with the failure envelope above.
+The scripts exercise real Better Auth cookie-jar sessions and create temporary test accounts,
+slots, appointments and clinics. They read `ADMIN_PASSWORD` from `.env`.
+
+### 5. Run the frontend
+
+The Next.js client lives in the sibling `frontend/caresync` repository. It expects
+`NEXT_PUBLIC_AUTH_URL=http://localhost:5001` and runs at `http://localhost:3000`. Use
+`http://localhost:3000` (not `127.0.0.1`) in the browser so Better Auth origins and cookies match.
 
 ---
 
-## Error handling
+## Project structure
 
-All errors — thrown, async, or forwarded via `next(error)` — pass through
-`src/middlewares/error-handler.ts`:
-
-| Source                              | Status | Message                  |
-| ----------------------------------- | ------ | ------------------------ |
-| `ApiError.*` helpers                | custom | custom                   |
-| Unknown route                       | 404    | `Route <METHOD> <path> not found` |
-| `ZodError`                          | 400    | `Validation failed` (+ `errors.issues`) |
-| Malformed JSON body                 | 400    | `Invalid JSON payload`   |
-| Disallowed CORS origin              | 403    | `Origin "..." is not allowed by CORS` |
-| Anything else                       | 500    | error message in dev, `Internal server error` in production |
-
-Throw an operational error anywhere with:
-
-```ts
-throw ApiError.notFound('Doctor not found');
+```text
+Assignment 10/
+├── index.ts                      # Single entry point: Express pipeline, routes, server lifecycle
+├── src/
+│   ├── config/                   # env validation, MongoDB client, Better Auth instance
+│   ├── db/                       # collection names, typed accessors, indexes
+│   ├── middlewares/              # auth guards, validation, rate limiting, error handling
+│   ├── modules/
+│   │   ├── admin/                # verification queues, users, clinics, audit, review moderation
+│   │   ├── analytics/            # operator and platform aggregation pipelines
+│   │   ├── appointments/         # booking, listing, cancellation and status transitions
+│   │   ├── clinics/              # clinic profiles, public directory, admin verification support
+│   │   ├── contact/              # support ticket submission and admin inbox
+│   │   ├── departments/          # department CRUD with reference-data seeding
+│   │   ├── doctors/              # practitioner profiles, search, credentials
+│   │   ├── profile/              # account profile, avatar upload, saved specialists
+│   │   ├── records/              # patient medical profile, symptoms, notes, prescriptions
+│   │   ├── reviews/              # patient reviews, doctor replies, moderation
+│   │   └── slots/                # availability management and collision guards
+│   ├── routes/                   # health and account routes outside feature modules
+│   ├── services/                 # audit trail, account provisioning, startup seeding
+│   ├── types/                    # roles, provider types, verification states
+│   └── utils/                    # ApiError, response envelopes, pagination, logger
+├── scripts/                      # verify-api.sh, verify-booking.sh
+├── docs/                         # requirements, compliance matrix, git commit tracker
+├── .env.example
+└── package.json
 ```
-# CareSync-Server
+
+---
+
+## Audit log
+
+Administrative actions are append-only (`auditLogs` collection, no update/delete API): doctor and
+clinic verification decisions, user role changes, suspensions and reactivations, department
+create/update/delete, review hide/restore, and appointment cancellation/status overrides.
