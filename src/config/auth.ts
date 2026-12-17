@@ -59,7 +59,7 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 8,
+    minPasswordLength: 6,
     maxPasswordLength: 128,
     // Registration returns a session immediately; the UI then routes by role.
     autoSignIn: true,

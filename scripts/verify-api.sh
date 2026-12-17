@@ -47,6 +47,11 @@ status -X POST $B/api/auth/sign-in/email -H "$CT" -H "$O" -c "$T/admin.jar" \
 check "admin sign-in" 200 "$(python3 -c "import json;print(200 if json.load(open('$T/body.json')).get('user') else 500)")"
 
 echo
+echo "=== 2b. password policy ==="
+check "6+ character password accepted" 200 "$(status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -c "$T/policy.jar" -d '{"name":"Policy Tester","email":"policy.'"$RANDOM"'@example.com","password":"Abcdef1","providerType":"PATIENT"}')"
+check "5-character password rejected" 400 "$(status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -d '{"name":"Policy Tester","email":"policy2.'"$RANDOM"'@example.com","password":"Abcd1","providerType":"PATIENT"}')"
+
+echo
 echo "=== 3. unverified operator is gated (BR-38) ==="
 FUTURE=$(python3 -c "import datetime;print((datetime.date.today()+datetime.timedelta(days=3)).isoformat())")
 check "slot requires a practitioner profile first" 400 \
@@ -169,6 +174,10 @@ check "patient records a symptom" 201 "$(status -X POST $B/api/records/me/sympto
 REVIEW_BODY=$(printf '{"appointmentId":"%s","rating":5,"comment":"Very thorough consultation and everything was explained clearly."}' "$APP2")
 check "review before completion -> 403" 403 "$(status -X POST $B/api/reviews -H "$CT" -H "$O" -b "$T/pat.jar" -d "$REVIEW_BODY")"
 check "patient updates own profile" 200 "$(status -X PATCH $B/api/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"phone":"+8801711000111","bio":"Managing hypertension with a monthly review."}')"
+check "profile read returns full details" 200 "$(status $B/api/profile/me -b "$T/pat.jar")"
+check "profile read includes saved phone" "+8801711000111" "$(jget "['data']['phone']")"
+check "profile read includes saved bio" "Managing hypertension with a monthly review." "$(jget "['data']['bio']")"
+check "profile read denied to guests" 401 "$(status $B/api/profile/me)"
 check "avatar upload reports unconfigured" 422 "$(status -X POST $B/api/profile/avatar -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"image\":\"$(python3 -c "print('A'*80)")\"}")"
 check "contact ticket accepted" 201 "$(status -X POST $B/api/contact -H "$CT" -H "$O" -d '{"name":"Test User","email":"test@example.com","subject":"Verification timeline","message":"Could you confirm how long practitioner verification usually takes?"}')"
 check "contact validation rejects bad input" 400 "$(status -X POST $B/api/contact -H "$CT" -H "$O" -d '{"name":"T","email":"bad","subject":"x","message":"short"}')"

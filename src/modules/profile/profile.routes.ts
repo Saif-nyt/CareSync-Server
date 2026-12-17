@@ -21,6 +21,30 @@ const avatarSchema = z.object({
 
 type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
+/** `GET /api/profile/me` — the caller's full profile, including phone and bio. */
+async function getMyProfile(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const user = await users().findOne(userFilter(auth.userId));
+
+  if (!user) throw ApiError.notFound('Account not found.');
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: 'Profile',
+    data: {
+      id: auth.userId,
+      name: user.name,
+      email: user.email,
+      phone: user.phone ?? null,
+      bio: user.bio ?? null,
+      image: user.image ?? null,
+      role: auth.role,
+      providerType: auth.providerType,
+      verificationStatus: auth.verificationStatus,
+    },
+  });
+}
+
 /** `PATCH /api/profile` — the caller's own profile fields. */
 async function updateProfile(req: Request, res: Response): Promise<void> {
   const auth = authOf(req);
@@ -167,6 +191,7 @@ export const profileRoutes: Router = Router();
 
 profileRoutes.use(requireAuth);
 
+profileRoutes.get('/me', asyncHandler(getMyProfile));
 profileRoutes.patch('/', validate({ body: updateProfileSchema }), asyncHandler(updateProfile));
 profileRoutes.post('/avatar', validate({ body: avatarSchema }), asyncHandler(uploadAvatar));
 
