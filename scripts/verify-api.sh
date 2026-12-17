@@ -19,14 +19,7 @@ check() {
   else printf "  FAIL  %-52s expected=%s got=%s\n" "$1" "$2" "$3"; FAIL=$((FAIL+1)); fi
 }
 status() { curl -s -o "$T/body.json" -w '%{http_code}' "$@"; }
-jget() { python3 - "$1" <<'PYEOF' 2>/dev/null
-import json, sys
-node = json.load(open(sys.argv[0])) if False else json.load(open(__import__('os').environ['BODY']))
-for part in sys.argv[1].split('.'):
-    node = node[int(part)] if part.isdigit() else node[part]
-print(node if not isinstance(node, bool) else str(node))
-PYEOF
-}
+jget() { python3 -c "import json;d=json.load(open('$T/body.json'));print(d$1)" 2>/dev/null; }
 
 ADMIN_PW=$(grep '^ADMIN_PASSWORD=' "/Users/saiful/Projects/Assignment 10/Assignment 10/.env" | cut -d= -f2-)
 
@@ -82,15 +75,13 @@ check "operator analytics unlocks after approval" 200 "$(status $B/api/analytics
 
 echo
 echo "=== 5b. availability ==="
-check "doctor creates a slot" 201 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
-  -d "{\"date\":\"$FUTURE\",\"startTime\":\"10:00\",\"endTime\":\"10:30\",\"fee\":1800,\"mode\":\"ONLINE\"}")"
-SLOT_ID=$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['_id'])")
-check "overlapping slot rejected" 409 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
-  -d "{\"date\":\"$FUTURE\",\"startTime\":\"10:15\",\"endTime\":\"10:45\",\"fee\":1800,\"mode\":\"ONLINE\"}")"
-check "duplicate start-time rejected" 409 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
-  -d "{\"date\":\"$FUTURE\",\"startTime\":\"10:00\",\"endTime\":\"10:45\",\"fee\":1800,\"mode\":\"ONLINE\"}")"
+slot_payload() { printf '{"date":"%s","startTime":"%s","endTime":"%s","fee":%s,"mode":"%s"}' "$1" "$2" "$3" "$4" "$5"; }
+check "doctor creates a slot" 201 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" -d "$(slot_payload "$FUTURE" 10:00 10:30 1800 ONLINE)")"
+SLOT_ID=$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['_id'])" 2>/dev/null || echo "")
+check "overlapping slot rejected" 409 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" -d "$(slot_payload "$FUTURE" 10:15 10:45 1800 ONLINE)")"
+check "duplicate start-time rejected" 409 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" -d "$(slot_payload "$FUTURE" 10:00 10:45 1800 ONLINE)")"
 check "past slot rejected" 400 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
-  -d '{"date":"2020-01-01","startTime":"10:00","endTime":"10:30","fee":1800,"mode":"ONLINE"}')"
+  -d "$(slot_payload 2020-01-01 10:00 10:30 1800 ONLINE)")"
 
 echo
 echo "=== 6. compound search (CH-4) ==="
@@ -105,8 +96,8 @@ status "$B/api/doctors/search?q=dr.e2e" >/dev/null; check "unverified doctors ex
 
 echo
 echo "=== 7. booking + collision prevention (CH-2) ==="
-check "patient books the slot" 201 "$(status -X POST $B/api/appointments -H "$CT" -H "$O" -b "$T/pat.jar" \
-  -d "{\"slotId\":\"$SLOT_ID\",\"mode\":\"ONLINE\",\"reason\":\"Follow-up for blood pressure review\"}")"
+BOOK_BODY=$(printf '{"slotId":"%s","mode":"ONLINE","reason":"Follow-up for blood pressure review"}' "$SLOT_ID")
+check "patient books the slot" 201 "$(status -X POST $B/api/appointments -H "$CT" -H "$O" -b "$T/pat.jar" -d "$BOOK_BODY")"
 APP_ID=$(jget "['data']['_id']")
 check "second booking of same slot rejected" 409 "$(status -X POST $B/api/appointments -H "$CT" -H "$O" -b "$T/pat.jar" \
   -d "{\"slotId\":\"$SLOT_ID\"}")"
@@ -114,7 +105,7 @@ check "second booking of same slot rejected" 409 "$(status -X POST $B/api/appoin
 echo "  -- 10 concurrent bookings against one fresh slot --"
 FUTURE2=$(python3 -c "import datetime;print((datetime.date.today()+datetime.timedelta(days=4)).isoformat())")
 status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
-  -d "{\"date\":\"$FUTURE2\",\"startTime\":\"11:00\",\"endTime\":\"11:30\",\"fee\":1800,\"mode\":\"ONLINE\"}" >/dev/null
+  -d "$(slot_payload "$FUTURE2" 11:00 11:30 1800 ONLINE)" >/dev/null
 RACE_SLOT=$(jget "['data']['_id']")
 status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -c "$T/race.jar" \
   -d "{\"name\":\"Race Patient\",\"email\":\"race.$RANDOM@example.com\",\"password\":\"Password123\",\"providerType\":\"PATIENT\"}" >/dev/null
@@ -147,7 +138,7 @@ check "patient on platform analytics -> 403" 403 "$(status $B/api/analytics/plat
 check "patient on another's appointment -> 404" 404 \
   "$(status $B/api/appointments/00000000-0000-0000-0000-000000000000 -b "$T/pat.jar")"
 check "patient cannot create a slot -> 403" 403 \
-  "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"date\":\"$FUTURE\",\"startTime\":\"15:00\",\"endTime\":\"15:30\",\"fee\":100,\"mode\":\"ONLINE\"}")"
+  "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/pat.jar" -d "$(slot_payload "$FUTURE" 15:00 15:30 100 ONLINE)")"
 
 echo
 echo "=== 10. JWT (CH-3) ==="
@@ -158,6 +149,7 @@ check "bearer JWT authenticates" 200 "$(status $B/api/account/me -H "Authorizati
 check "bearer credential reported" jwt "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['credential'])")"
 check "tampered JWT -> 401" 401 "$(status $B/api/account/me -H "Authorization: Bearer ${JWT}x")"
 check "unsigned JWT -> 401" 401 "$(status $B/api/account/me -H "Authorization: Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiJ9.")"
+status $B/api/account/me -H "Authorization: Bearer $JWT" >/dev/null
 check "JWT cannot escalate role" USER "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['user']['role'])")"
 
 echo
@@ -174,7 +166,8 @@ echo
 echo "=== 12. records, reviews, profile, contact ==="
 check "patient saves medical profile" 200 "$(status -X PUT $B/api/records/me/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"bloodGroup":"B+","allergies":["Penicillin"],"conditions":["Hypertension"],"medications":["Amlodipine 5mg"]}')"
 check "patient records a symptom" 201 "$(status -X POST $B/api/records/me/symptoms -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"symptoms":"Occasional dizziness when standing up quickly","severity":"MILD"}')"
-check "review before completion -> 403" 403 "$(status -X POST $B/api/reviews -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"appointmentId\":\"$APP2\",\"rating\":5,\"comment\":\"Very thorough consultation and everything was explained clearly.\"}")"
+REVIEW_BODY=$(printf '{"appointmentId":"%s","rating":5,"comment":"Very thorough consultation and everything was explained clearly."}' "$APP2")
+check "review before completion -> 403" 403 "$(status -X POST $B/api/reviews -H "$CT" -H "$O" -b "$T/pat.jar" -d "$REVIEW_BODY")"
 check "patient updates own profile" 200 "$(status -X PATCH $B/api/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"phone":"+8801711000111","bio":"Managing hypertension with a monthly review."}')"
 check "avatar upload reports unconfigured" 422 "$(status -X POST $B/api/profile/avatar -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"image\":\"$(python3 -c "print('A'*80)")\"}")"
 check "contact ticket accepted" 201 "$(status -X POST $B/api/contact -H "$CT" -H "$O" -d '{"name":"Test User","email":"test@example.com","subject":"Verification timeline","message":"Could you confirm how long practitioner verification usually takes?"}')"
