@@ -208,6 +208,15 @@ check "malformed user limit falls back safely" 200 "$(status "$B/api/admin/users
 check "verification was audited" yes "$([ "$(python3 -c "import json;print(len(json.load(open('$T/body.json'))['data']['items']))")" -ge 1 ] && echo yes || echo no)"
 check "audit log denied to patient" 403 "$(status $B/api/admin/audit-logs -b "$T/pat.jar")"
 
+AUDIT_SLUG="audit-e2e-$RANDOM"
+DEPT_BODY=$(printf '{"name":"Audit E2E","slug":"%s","tagline":"Temporary verification category","description":"Created to verify department administration and its audit trail."}' "$AUDIT_SLUG")
+check "admin creates department" 201 "$(status -X POST $B/api/departments -H "$CT" -H "$O" -b "$T/admin.jar" -d "$DEPT_BODY")"
+AUDIT_DEPT=$(jget "['data']['_id']")
+check "admin updates department" 200 "$(status -X PATCH $B/api/departments/$AUDIT_DEPT -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"tagline":"Temporary verification category updated"}')"
+check "admin deletes department" 200 "$(status -X DELETE $B/api/departments/$AUDIT_DEPT -H "$CT" -H "$O" -b "$T/admin.jar")"
+status $B/api/admin/audit-logs -b "$T/admin.jar" >/dev/null
+check "category changes audited" yes "$(BODY_FILE="$T/body.json" AUDIT_DEPT="$AUDIT_DEPT" python3 -c 'import json, os; items = json.load(open(os.environ["BODY_FILE"]))["data"]["items"]; actions = {i.get("action") for i in items if i.get("targetId") == os.environ["AUDIT_DEPT"]}; print("yes" if all(a in actions for a in ["DEPARTMENT_CREATED", "DEPARTMENT_UPDATED", "DEPARTMENT_DELETED"]) else "no")')"
+
 echo
 echo "================================"
 echo " PASSED: $PASS    FAILED: $FAIL"
