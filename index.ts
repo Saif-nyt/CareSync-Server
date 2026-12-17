@@ -18,7 +18,7 @@
  * the request stream and leaves the auth handler with nothing to read.
  */
 
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 import { toNodeHandler } from 'better-auth/node';
 import cors, { type CorsOptions } from 'cors';
@@ -191,8 +191,34 @@ process.on('uncaughtException', (error) => {
   void shutdown('uncaughtException');
 });
 
-startServer().catch(async (error: unknown) => {
-  logger.error('Failed to start CareSync API', error);
-  await disconnectDatabase().catch(() => undefined);
-  process.exit(1);
-});
+let initialized: Promise<void> | undefined;
+let vercelApp: Express | undefined;
+
+async function initializeVercelApp(): Promise<Express> {
+  if (!vercelApp) {
+    initialized ??= (async () => {
+      await connectDatabase();
+      await ensureIndexes();
+      await runSeeds();
+      vercelApp = createApp();
+    })();
+    await initialized;
+  }
+  return vercelApp!;
+}
+
+export default async function handler(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const app = await initializeVercelApp();
+  app(req, res);
+}
+
+if (!process.env.VERCEL) {
+  startServer().catch(async (error: unknown) => {
+    logger.error('Failed to start CareSync API', error);
+    await disconnectDatabase().catch(() => undefined);
+    process.exit(1);
+  });
+}
