@@ -52,10 +52,16 @@ async function verifyDoctorController(req: Request, res: Response): Promise<void
 /* User management                                                            */
 /* -------------------------------------------------------------------------- */
 
+function parseLimit(raw: unknown, fallback: number, max: number): number {
+  const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(value) || value < 1) return fallback;
+  return Math.min(value, max);
+}
+
 async function listUsers(req: Request, res: Response): Promise<void> {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const role = typeof req.query.role === 'string' ? req.query.role : '';
-  const limit = Math.min(Number(req.query.limit ?? 50), 100);
+  const limit = parseLimit(req.query.limit, 50, 100);
 
   const filter: Record<string, unknown> = {};
 
@@ -187,7 +193,7 @@ async function getUser(req: Request, res: Response): Promise<void> {
 }
 
 async function getAudit(req: Request, res: Response): Promise<void> {
-  const limit = Math.min(Number(req.query.limit ?? 100), 200);
+  const limit = parseLimit(req.query.limit, 100, 200);
   const items = await listAuditLogs(limit);
   sendSuccess(res, { statusCode: 200, message: 'Audit log', data: { items } });
 }

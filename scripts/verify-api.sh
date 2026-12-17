@@ -203,6 +203,8 @@ check "contact validation rejects bad input" 400 "$(status -X POST $B/api/contac
 echo
 echo "=== 13. audit trail ==="
 check "audit log readable by admin" 200 "$(status $B/api/admin/audit-logs -b "$T/admin.jar")"
+check "malformed audit limit falls back safely" 200 "$(status "$B/api/admin/audit-logs?limit=abc" -b "$T/admin.jar")"
+check "malformed user limit falls back safely" 200 "$(status "$B/api/admin/users?limit=-5" -b "$T/admin.jar")"
 check "verification was audited" yes "$([ "$(python3 -c "import json;print(len(json.load(open('$T/body.json'))['data']['items']))")" -ge 1 ] && echo yes || echo no)"
 check "audit log denied to patient" 403 "$(status $B/api/admin/audit-logs -b "$T/pat.jar")"
 
