@@ -36,6 +36,7 @@ import { healthRoutes } from './src/routes/health.routes.js';
 import { adminRoutes } from './src/modules/admin/index.js';
 import { analyticsRoutes } from './src/modules/analytics/index.js';
 import { appointmentRoutes } from './src/modules/appointments/index.js';
+import { clinicRoutes } from './src/modules/clinics/index.js';
 import { contactRoutes } from './src/modules/contact/index.js';
 import { departmentRoutes } from './src/modules/departments/index.js';
 import { doctorRoutes } from './src/modules/doctors/index.js';
@@ -116,6 +117,7 @@ export function createApp(): Express {
   app.use('/api/account', accountRoutes);
   app.use('/api/departments', departmentRoutes);
   app.use('/api/doctors', doctorRoutes);
+  app.use('/api/clinics', clinicRoutes);
   app.use('/api/slots', slotRoutes);
   app.use('/api/appointments', appointmentRoutes);
   app.use('/api/analytics', analyticsRoutes);

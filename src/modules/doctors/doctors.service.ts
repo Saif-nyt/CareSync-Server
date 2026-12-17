@@ -246,6 +246,20 @@ export async function addCredential(
   return updated;
 }
 
+/** Verified practitioners attached to a clinic (public clinic profile). */
+export async function listPublicDoctorsForClinic(clinicId: string): Promise<DoctorListItem[]> {
+  const items = await collection()
+    .find({
+      clinicId,
+      verificationStatus: 'VERIFIED',
+      accountStatus: 'ACTIVE',
+    })
+    .sort({ ratingAvg: -1, ratingCount: -1 })
+    .toArray();
+
+  return items.map(toPublic);
+}
+
 export async function applyRating(doctorId: string, ratingAvg: number, ratingCount: number): Promise<void> {
   await collection().updateOne(idFilter<DoctorDocument>(doctorId), { $set: { ratingAvg, ratingCount, updatedAt: new Date() } });
 }

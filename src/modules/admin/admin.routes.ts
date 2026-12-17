@@ -9,6 +9,11 @@ import { normalizeAccountStatus, normalizeRole, ROLES } from '../../types/auth.j
 import { ApiError, asyncHandler, sendSuccess } from '../../utils/index.js';
 import { listDoctorsForAdmin, setVerification, syncDoctorAccountStatus } from '../doctors/doctors.service.js';
 import { listAllReviews, setReviewHidden } from '../reviews/reviews.service.js';
+import {
+  listClinicsForAdmin,
+  setClinicVerification,
+  syncClinicAccountStatus,
+} from '../clinics/clinics.service.js';
 
 /* -------------------------------------------------------------------------- */
 /* Practitioner verification                                                  */
@@ -138,6 +143,7 @@ async function suspendUser(req: Request, res: Response): Promise<void> {
 
   // Suspension must revoke capability immediately (BR-24), including listings.
   await syncDoctorAccountStatus(targetId, 'SUSPENDED');
+  await syncClinicAccountStatus(targetId, 'SUSPENDED');
 
   await recordAudit({
     actorId: auth.userId,
@@ -164,6 +170,7 @@ async function reactivateUser(req: Request, res: Response): Promise<void> {
   );
 
   await syncDoctorAccountStatus(targetId, 'ACTIVE');
+  await syncClinicAccountStatus(targetId, 'ACTIVE');
 
   await recordAudit({
     actorId: auth.userId,
@@ -232,6 +239,39 @@ async function moderateReviewController(req: Request, res: Response): Promise<vo
   });
 }
 
+/* -------------------------------------------------------------------------- */
+/* Clinic verification                                                        */
+/* -------------------------------------------------------------------------- */
+
+async function listClinicsController(req: Request, res: Response): Promise<void> {
+  const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+  const items = await listClinicsForAdmin(status);
+  sendSuccess(res, { statusCode: 200, message: 'Clinics', data: { items } });
+}
+
+async function verifyClinicController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const body = validatedBody<{ decision: 'VERIFIED' | 'REJECTED'; notes?: string }>(res);
+
+  const clinic = await setClinicVerification(String(req.params.id), body.decision, body.notes);
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: body.decision === 'VERIFIED' ? 'CLINIC_VERIFIED' : 'CLINIC_REJECTED',
+    targetType: 'CLINIC',
+    targetId: clinic._id,
+    reason: body.notes,
+    meta: { clinicUserId: clinic.userId },
+  });
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: `Clinic application ${body.decision.toLowerCase()}`,
+    data: clinic,
+  });
+}
+
 export const adminRoutes: Router = Router();
 
 adminRoutes.use(requireAuth, requireAdmin);
@@ -245,6 +285,9 @@ adminRoutes.get('/users/:id', asyncHandler(getUser));
 adminRoutes.patch('/users/:id/role', validate({ body: roleSchema }), asyncHandler(changeUserRole));
 adminRoutes.post('/users/:id/suspend', validate({ body: suspendSchema }), asyncHandler(suspendUser));
 adminRoutes.post('/users/:id/reactivate', asyncHandler(reactivateUser));
+
+adminRoutes.get('/clinics', asyncHandler(listClinicsController));
+adminRoutes.post('/clinics/:id/verify', validate({ body: verifySchema }), asyncHandler(verifyClinicController));
 
 adminRoutes.get('/audit-logs', asyncHandler(getAudit));
 

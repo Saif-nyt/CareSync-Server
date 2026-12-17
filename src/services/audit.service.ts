@@ -18,14 +18,16 @@ export type AuditAction =
   | 'DEPARTMENT_DELETED'
   | 'REVIEW_HIDDEN'
   | 'REVIEW_RESTORED'
-  | 'APPOINTMENT_OVERRIDDEN';
+  | 'APPOINTMENT_OVERRIDDEN'
+  | 'CLINIC_VERIFIED'
+  | 'CLINIC_REJECTED';
 
 export interface AuditLogDocument {
   _id: string;
   actorId: string;
   actorEmail: string;
   action: AuditAction;
-  targetType: 'USER' | 'DOCTOR' | 'APPOINTMENT' | 'DEPARTMENT' | 'REVIEW';
+  targetType: 'USER' | 'DOCTOR' | 'CLINIC' | 'APPOINTMENT' | 'DEPARTMENT' | 'REVIEW';
   targetId: string;
   reason?: string | null;
   meta?: Record<string, unknown>;

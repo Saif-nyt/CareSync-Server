@@ -220,6 +220,35 @@ check "contact ticket accepted" 201 "$(status -X POST $B/api/contact -H "$CT" -H
 check "contact validation rejects bad input" 400 "$(status -X POST $B/api/contact -H "$CT" -H "$O" -d '{"name":"T","email":"bad","subject":"x","message":"short"}')"
 
 echo
+echo "=== 12b. clinic profiles & verification ==="
+CLINIC_EMAIL="clinic.e2e.$RANDOM@example.com"
+status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -c "$T/clinic.jar" \
+  -d "{\"name\":\"Clinic E2E Tester\",\"email\":\"$CLINIC_EMAIL\",\"password\":\"Password123\",\"providerType\":\"CLINIC\"}" >/dev/null
+check "clinic signup -> OPERATOR" OPERATOR "$(jget "['user']['role']")"
+CLINIC_NAME="E2E Care Clinic $RANDOM"
+CLINIC_BODY=$(printf '{"name":"%s","description":"A neighbourhood outpatient clinic offering verified specialist consultations and diagnostics.","address":"House 12, Road 5, Dhanmondi","city":"Dhaka","area":"Dhanmondi","phone":"+8801711000222","facilities":["ECG","Pharmacy"],"hours":"Sat-Thu 9:00-21:00"}' "$CLINIC_NAME")
+check "clinic saves its profile" 200 "$(status -X PUT $B/api/clinics/me/profile -H "$CT" -H "$O" -b "$T/clinic.jar" -d "$CLINIC_BODY")"
+check "new clinic starts PENDING" PENDING "$(jget "['data']['verificationStatus']")"
+CLINIC_ID=$(jget "['data']['_id']")
+CLINIC_Q=$(python3 -c "import urllib.parse;print(urllib.parse.quote('$CLINIC_NAME'))")
+status "$B/api/clinics?q=$CLINIC_Q" >/dev/null
+check "pending clinic hidden from public directory" 0 "$(jget "['data']['items'].__len__()")"
+check "patient cannot save a clinic profile" 403 "$(status -X PUT $B/api/clinics/me/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d "$CLINIC_BODY")"
+check "doctor account cannot save a clinic profile" 403 "$(status -X PUT $B/api/clinics/me/profile -H "$CT" -H "$O" -b "$T/doc.jar" -d "$CLINIC_BODY")"
+check "admin lists pending clinics" 200 "$(status "$B/api/admin/clinics?status=PENDING" -b "$T/admin.jar")"
+check "pending clinic listed for admin" yes "$(BODY_FILE="$T/body.json" CLINIC_ID="$CLINIC_ID" python3 -c 'import json, os; items = json.load(open(os.environ["BODY_FILE"]))["data"]["items"]; print("yes" if any(i["_id"] == os.environ["CLINIC_ID"] for i in items) else "no")')"
+check "admin rejects clinic with notes" 200 "$(status -X POST $B/api/admin/clinics/$CLINIC_ID/verify -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"decision":"REJECTED","notes":"Register the facility address first."}')"
+check "rejection note returned to clinic" "Register the facility address first." "$(jget "['data']['verificationNotes']")"
+check "clinic resubmits and returns to PENDING" PENDING "$(status -X PUT $B/api/clinics/me/profile -H "$CT" -H "$O" -b "$T/clinic.jar" -d "$CLINIC_BODY" >/dev/null; curl -s $B/api/clinics/me/profile -b "$T/clinic.jar" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['verificationStatus'])")"
+check "admin approves clinic" 200 "$(status -X POST $B/api/admin/clinics/$CLINIC_ID/verify -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"decision":"VERIFIED","notes":"Facility verified"}')"
+status "$B/api/clinics?q=$CLINIC_Q" >/dev/null
+check "verified clinic appears in public directory" 1 "$(jget "['data']['items'].__len__()")"
+check "public clinic profile includes doctors list" 200 "$(status $B/api/clinics/$CLINIC_ID)"
+check "verified clinic status mirrored on account" VERIFIED "$(curl -s $B/api/account/me -b "$T/clinic.jar" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['user']['verificationStatus'])")"
+status $B/api/admin/audit-logs -b "$T/admin.jar" >/dev/null
+check "clinic decisions audited" yes "$(BODY_FILE="$T/body.json" CLINIC_ID="$CLINIC_ID" python3 -c 'import json, os; items = json.load(open(os.environ["BODY_FILE"]))["data"]["items"]; acts = {i["action"] for i in items if i.get("targetId") == os.environ["CLINIC_ID"]}; print("yes" if "CLINIC_VERIFIED" in acts and "CLINIC_REJECTED" in acts else "no")')"
+
+echo
 echo "=== 13. audit trail ==="
 check "audit log readable by admin" 200 "$(status $B/api/admin/audit-logs -b "$T/admin.jar")"
 check "malformed audit limit falls back safely" 200 "$(status "$B/api/admin/audit-logs?limit=abc" -b "$T/admin.jar")"
