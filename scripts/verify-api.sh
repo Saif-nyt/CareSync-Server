@@ -169,6 +169,20 @@ check "doctor confirms appointment" 200 "$(status -X PATCH $B/api/appointments/$
 check "invalid transition rejected" 409 "$(status -X PATCH $B/api/appointments/$APP2/status -H "$CT" -H "$O" -b "$T/doc.jar" -d '{"status":"COMPLETED"}')"
 check "patient cannot transition status -> 403" 403 "$(status -X PATCH $B/api/appointments/$APP2/status -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"status":"IN_PROGRESS"}')"
 
+echo "  -- admin intervention audit (FR-APPT-13) --"
+status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
+  -d "$(slot_payload "$FUTURE" 12:00 12:30 1800 ONLINE)" >/dev/null
+ADMIN_SLOT=$(jget "['data']['_id']")
+status -X POST $B/api/appointments -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"slotId\":\"$ADMIN_SLOT\"}" >/dev/null
+ADMIN_APP=$(jget "['data']['_id']")
+check "admin force-cancels appointment" 200 "$(status -X POST $B/api/appointments/$ADMIN_APP/cancel -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"reason":"Administrative verification override"}')"
+status $B/api/admin/audit-logs -b "$T/admin.jar" >/dev/null
+check "admin cancellation audited with reason" yes "$(python3 -c "
+import json
+items = json.load(open('$T/body.json'))['data']['items']
+hit = any(i.get('action') == 'APPOINTMENT_OVERRIDDEN' and i.get('targetId') == '$ADMIN_APP' and i.get('reason') == 'Administrative verification override' for i in items)
+print('yes' if hit else 'no')")"
+
 echo
 echo "=== 12. records, reviews, profile, contact ==="
 check "patient saves medical profile" 200 "$(status -X PUT $B/api/records/me/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"bloodGroup":"B+","allergies":["Penicillin"],"conditions":["Hypertension"],"medications":["Amlodipine 5mg"]}')"

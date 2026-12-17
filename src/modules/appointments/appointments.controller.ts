@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 
 import { authOf, validatedBody, validatedQuery } from '../../middlewares/index.js';
+import { recordAudit } from '../../services/audit.service.js';
 import { sendSuccess } from '../../utils/index.js';
 import {
   assertCanView,
@@ -68,6 +69,19 @@ export async function cancelAppointmentController(req: Request, res: Response): 
   const body = validatedBody<{ reason: string }>(res);
   const updated = await cancelAppointment(appointment, auth, body.reason);
 
+  // BR-30 / FR-APPT-13: administrative interventions are audited.
+  if (auth.role === 'ADMIN') {
+    await recordAudit({
+      actorId: auth.userId,
+      actorEmail: auth.email,
+      action: 'APPOINTMENT_OVERRIDDEN',
+      targetType: 'APPOINTMENT',
+      targetId: updated._id,
+      reason: body.reason,
+      meta: { action: 'cancel', previousStatus: appointment.status, newStatus: updated.status },
+    });
+  }
+
   sendSuccess(res, { statusCode: 200, message: 'Appointment cancelled', data: updated });
 }
 
@@ -80,6 +94,23 @@ export async function transitionController(req: Request, res: Response): Promise
 
   const body = validatedBody<TransitionInput>(res);
   const updated = await transitionStatus(appointment, auth, body);
+
+  // BR-30: administrative status overrides are audited alongside cancellations.
+  if (auth.role === 'ADMIN') {
+    await recordAudit({
+      actorId: auth.userId,
+      actorEmail: auth.email,
+      action: 'APPOINTMENT_OVERRIDDEN',
+      targetType: 'APPOINTMENT',
+      targetId: updated._id,
+      reason: body.reason,
+      meta: {
+        action: body.status === 'CANCELLED' ? 'cancel' : 'status',
+        previousStatus: appointment.status,
+        newStatus: updated.status,
+      },
+    });
+  }
 
   sendSuccess(res, { statusCode: 200, message: 'Appointment updated', data: updated });
 }
