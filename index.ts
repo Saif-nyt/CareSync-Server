@@ -28,9 +28,21 @@ import morgan from 'morgan';
 
 import { auth } from './src/config/auth.js';
 import { connectDatabase, disconnectDatabase, env } from './src/config/index.js';
-import { errorHandler, notFoundHandler } from './src/middlewares/index.js';
+import { ensureIndexes } from './src/db/indexes.js';
+import { errorHandler, notFoundHandler, rateLimit } from './src/middlewares/index.js';
+import { runSeeds } from './src/services/seed.service.js';
 import { accountRoutes } from './src/routes/account.routes.js';
 import { healthRoutes } from './src/routes/health.routes.js';
+import { adminRoutes } from './src/modules/admin/index.js';
+import { analyticsRoutes } from './src/modules/analytics/index.js';
+import { appointmentRoutes } from './src/modules/appointments/index.js';
+import { contactRoutes } from './src/modules/contact/index.js';
+import { departmentRoutes } from './src/modules/departments/index.js';
+import { doctorRoutes } from './src/modules/doctors/index.js';
+import { profileRoutes } from './src/modules/profile/index.js';
+import { recordRoutes } from './src/modules/records/index.js';
+import { reviewRoutes } from './src/modules/reviews/index.js';
+import { slotRoutes } from './src/modules/slots/index.js';
 import { ApiError, logger } from './src/utils/index.js';
 
 function createCorsOptions(): CorsOptions {
@@ -87,15 +99,31 @@ export function createApp(): Express {
     Promise.resolve(authHandler(req, res)).catch(next);
   });
 
+  // Tighter bucket for credential endpoints (credential-stuffing defence).
+  app.use('/api/auth/sign-in', rateLimit({ keyPrefix: 'auth', max: env.AUTH_RATE_LIMIT_MAX }));
+  app.use('/api/auth/sign-up', rateLimit({ keyPrefix: 'auth', max: env.AUTH_RATE_LIMIT_MAX }));
+
   // Body parsing comes AFTER the auth handler.
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   // ---------------------------------------------------------------------------
-  // Application routes
+  // Application routes — every module is registered here, in `index.ts`.
   // ---------------------------------------------------------------------------
+  app.use('/api', rateLimit({ keyPrefix: 'api' }));
+
   app.use('/api/health', healthRoutes);
   app.use('/api/account', accountRoutes);
+  app.use('/api/departments', departmentRoutes);
+  app.use('/api/doctors', doctorRoutes);
+  app.use('/api/slots', slotRoutes);
+  app.use('/api/appointments', appointmentRoutes);
+  app.use('/api/analytics', analyticsRoutes);
+  app.use('/api/reviews', reviewRoutes);
+  app.use('/api/records', recordRoutes);
+  app.use('/api/profile', profileRoutes);
+  app.use('/api/contact', contactRoutes);
+  app.use('/api/admin', adminRoutes);
 
   // Unmatched routes → 404, then all errors → central handler.
   app.use(notFoundHandler);
@@ -133,6 +161,8 @@ async function shutdown(signal: string): Promise<void> {
 
 async function startServer(): Promise<void> {
   await connectDatabase();
+  await ensureIndexes();
+  await runSeeds();
 
   const app = createApp();
 

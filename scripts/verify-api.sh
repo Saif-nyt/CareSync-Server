@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# CareSync API end-to-end verification.
+#
+# Actors authenticate with cookie jars, exactly as a browser would: Better Auth
+# issues a *signed* cookie value, so replaying the bare session token does not
+# work.
+set -u
+
+B=http://localhost:5001
+O="Origin: http://localhost:3000"
+CT="Content-Type: application/json"
+T="$TMPDIR/cs-test"
+export BODY="$T/body.json"
+mkdir -p "$T"; rm -f "$T"/*.jar "$T"/body.json
+PASS=0; FAIL=0
+
+check() {
+  if [ "$2" = "$3" ]; then printf "  PASS  %-52s %s\n" "$1" "$3"; PASS=$((PASS+1));
+  else printf "  FAIL  %-52s expected=%s got=%s\n" "$1" "$2" "$3"; FAIL=$((FAIL+1)); fi
+}
+status() { curl -s -o "$T/body.json" -w '%{http_code}' "$@"; }
+jget() { python3 - "$1" <<'PYEOF' 2>/dev/null
+import json, sys
+node = json.load(open(sys.argv[0])) if False else json.load(open(__import__('os').environ['BODY']))
+for part in sys.argv[1].split('.'):
+    node = node[int(part)] if part.isdigit() else node[part]
+print(node if not isinstance(node, bool) else str(node))
+PYEOF
+}
+
+ADMIN_PW=$(grep '^ADMIN_PASSWORD=' "/Users/saiful/Projects/Assignment 10/Assignment 10/.env" | cut -d= -f2-)
+
+echo "=== 1. health & reference data ==="
+check "GET /api/health" 200 "$(status $B/api/health)"
+check "GET /api/departments" 200 "$(status $B/api/departments)"
+check "six departments seeded" 6 "$(python3 -c "import json;print(len(json.load(open('$T/body.json'))['data']['items']))")"
+
+echo
+echo "=== 2. registration & derived roles ==="
+DOC_EMAIL="dr.e2e.$RANDOM@example.com"
+status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -c "$T/doc.jar" \
+  -d "{\"name\":\"Dr E2E Tester\",\"email\":\"$DOC_EMAIL\",\"password\":\"Password123\",\"providerType\":\"DOCTOR\"}" >/dev/null
+check "doctor signup -> OPERATOR" OPERATOR "$(jget "['user']['role']")"
+check "doctor signup -> PENDING" PENDING "$(jget "['user']['verificationStatus']")"
+
+PAT_EMAIL="pat.e2e.$RANDOM@example.com"
+status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -c "$T/pat.jar" \
+  -d "{\"name\":\"E2E Patient\",\"email\":\"$PAT_EMAIL\",\"password\":\"Password123\",\"providerType\":\"PATIENT\"}" >/dev/null
+check "patient signup -> USER" USER "$(jget "['user']['role']")"
+check "patient needs no verification" NOT_REQUIRED "$(jget "['user']['verificationStatus']")"
+
+status -X POST $B/api/auth/sign-in/email -H "$CT" -H "$O" -c "$T/admin.jar" \
+  -d "{\"email\":\"admin@caresync.com\",\"password\":\"$ADMIN_PW\"}" >/dev/null
+check "admin sign-in" 200 "$(python3 -c "import json;print(200 if json.load(open('$T/body.json')).get('user') else 500)")"
+
+echo
+echo "=== 3. unverified operator is gated (BR-38) ==="
+FUTURE=$(python3 -c "import datetime;print((datetime.date.today()+datetime.timedelta(days=3)).isoformat())")
+check "slot requires a practitioner profile first" 400 \
+  "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
+      -d "{\"date\":\"$FUTURE\",\"startTime\":\"09:00\",\"endTime\":\"09:30\",\"fee\":1500,\"mode\":\"ONLINE\"}")"
+
+echo
+echo "=== 4. practitioner profile (must exist before verification) ==="
+check "doctor saves profile" 200 "$(status -X PUT $B/api/doctors/me/profile -H "$CT" -H "$O" -b "$T/doc.jar" -d '{
+  "headline":"Consultant Cardiologist","departmentSlug":"cardiology","specialty":"Cardiology",
+  "qualifications":["MBBS","FCPS (Cardiology)"],"registrationNumber":"BMDC-E2E-0001",
+  "experienceYears":12,"consultationFee":1800,"bio":"Treats coronary artery disease and runs a preventive cardiology clinic for high-risk families.",
+  "city":"Dhaka","area":"Gulshan 2","modes":["ONLINE","IN_PERSON"],"languages":["Bangla","English"]}')"
+
+echo
+echo "=== 5. admin verification + audit ==="
+MY_ID=$(curl -s $B/api/account/me -b "$T/doc.jar" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['user']['id'])")
+check "admin lists pending applications" 200 "$(status $B/api/admin/doctors/pending -b "$T/admin.jar")"
+DOC_ID=$(python3 -c "
+import json
+items = json.load(open('$T/body.json'))['data']['items']
+print(next((i['_id'] for i in items if i.get('userId') == '$MY_ID'), ''))")
+check "admin approves practitioner" 200 \
+  "$(status -X POST $B/api/admin/doctors/$DOC_ID/verify -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"decision":"VERIFIED","notes":"Credentials checked"}')"
+check "operator analytics unlocks after approval" 200 "$(status $B/api/analytics/operator -b "$T/doc.jar")"
+
+echo
+echo "=== 5b. availability ==="
+check "doctor creates a slot" 201 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
+  -d "{\"date\":\"$FUTURE\",\"startTime\":\"10:00\",\"endTime\":\"10:30\",\"fee\":1800,\"mode\":\"ONLINE\"}")"
+SLOT_ID=$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['_id'])")
+check "overlapping slot rejected" 409 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
+  -d "{\"date\":\"$FUTURE\",\"startTime\":\"10:15\",\"endTime\":\"10:45\",\"fee\":1800,\"mode\":\"ONLINE\"}")"
+check "duplicate start-time rejected" 409 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
+  -d "{\"date\":\"$FUTURE\",\"startTime\":\"10:00\",\"endTime\":\"10:45\",\"fee\":1800,\"mode\":\"ONLINE\"}")"
+check "past slot rejected" 400 "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
+  -d '{"date":"2020-01-01","startTime":"10:00","endTime":"10:30","fee":1800,"mode":"ONLINE"}')"
+
+echo
+echo "=== 6. compound search (CH-4) ==="
+check "search by department" 200 "$(status "$B/api/doctors/search?department=cardiology")"
+NV=$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['total'])"); check "verified doctor found" yes "$([ "$NV" -ge 1 ] && echo yes || echo no)"
+status "$B/api/doctors/search?department=cardiology&maxFee=100" >/dev/null; check "fee floor excludes doctor" 0 "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['total'])")"
+status "$B/api/doctors/search?limit=1" >/dev/null; check "pagination limit honoured" 1 "$(python3 -c "import json;print(len(json.load(open('$T/body.json'))['data']['items']))")"
+status "$B/api/doctors/search?location=Dhaka" >/dev/null; check "location filter matches" yes "$([ "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['total'])")" -ge 1 ] && echo yes || echo no)"
+status "$B/api/doctors/search?q=cardio" >/dev/null; check "free-text matches" yes "$([ "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['total'])")" -ge 1 ] && echo yes || echo no)"
+check "unknown sort rejected" 400 "$(status "$B/api/doctors/search?sort=DROP_TABLE")"
+status "$B/api/doctors/search?q=dr.e2e" >/dev/null; check "unverified doctors excluded" 0 "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['total'])")"
+
+echo
+echo "=== 7. booking + collision prevention (CH-2) ==="
+check "patient books the slot" 201 "$(status -X POST $B/api/appointments -H "$CT" -H "$O" -b "$T/pat.jar" \
+  -d "{\"slotId\":\"$SLOT_ID\",\"mode\":\"ONLINE\",\"reason\":\"Follow-up for blood pressure review\"}")"
+APP_ID=$(jget "['data']['_id']")
+check "second booking of same slot rejected" 409 "$(status -X POST $B/api/appointments -H "$CT" -H "$O" -b "$T/pat.jar" \
+  -d "{\"slotId\":\"$SLOT_ID\"}")"
+
+echo "  -- 10 concurrent bookings against one fresh slot --"
+FUTURE2=$(python3 -c "import datetime;print((datetime.date.today()+datetime.timedelta(days=4)).isoformat())")
+status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
+  -d "{\"date\":\"$FUTURE2\",\"startTime\":\"11:00\",\"endTime\":\"11:30\",\"fee\":1800,\"mode\":\"ONLINE\"}" >/dev/null
+RACE_SLOT=$(jget "['data']['_id']")
+status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -c "$T/race.jar" \
+  -d "{\"name\":\"Race Patient\",\"email\":\"race.$RANDOM@example.com\",\"password\":\"Password123\",\"providerType\":\"PATIENT\"}" >/dev/null
+rm -f "$T/race.txt"
+for i in $(seq 1 10); do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST $B/api/appointments -H "$CT" -H "$O" \
+    -b "$T/race.jar" -d "{\"slotId\":\"$RACE_SLOT\"}" >> "$T/race.txt" &
+done
+wait
+SUCCESS=$(grep -c '^201$' "$T/race.txt" || true)
+CONFLICT=$(grep -c '^409$' "$T/race.txt" || true)
+echo "    201=$SUCCESS  409=$CONFLICT"
+check "exactly one concurrent booking won" 1 "$SUCCESS"
+check "nine rejected with 409" 9 "$CONFLICT"
+
+echo
+echo "=== 8. analytics (CH-1) ==="
+check "GET /api/analytics/operator" 200 "$(status $B/api/analytics/operator -b "$T/doc.jar")"
+APPT_TOTAL=$(jget "['data']['totals']['appointments']")
+check "aggregation counts appointments" yes "$([ "${APPT_TOTAL:-0}" -ge 1 ] && echo yes || echo no)"
+check "revenue reported as zero (no payments)" 0 "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['totals']['revenue'])")"
+check "payment analytics flagged unavailable" False "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['paymentAnalyticsAvailable'])")"
+check "admin platform analytics" 200 "$(status $B/api/analytics/platform -b "$T/admin.jar")"
+
+echo
+echo "=== 9. permissions (CH-3) ==="
+check "unauthenticated -> 401" 401 "$(status $B/api/appointments)"
+check "patient on admin route -> 403" 403 "$(status $B/api/admin/users -b "$T/pat.jar")"
+check "patient on platform analytics -> 403" 403 "$(status $B/api/analytics/platform -b "$T/pat.jar")"
+check "patient on another's appointment -> 404" 404 \
+  "$(status $B/api/appointments/00000000-0000-0000-0000-000000000000 -b "$T/pat.jar")"
+check "patient cannot create a slot -> 403" 403 \
+  "$(status -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"date\":\"$FUTURE\",\"startTime\":\"15:00\",\"endTime\":\"15:30\",\"fee\":100,\"mode\":\"ONLINE\"}")"
+
+echo
+echo "=== 10. JWT (CH-3) ==="
+check "jwks endpoint" 200 "$(status $B/api/auth/jwks)"
+check "jwks exposes a key" yes "$([ "$(python3 -c "import json;print(len(json.load(open('$T/body.json'))['keys']))")" -ge 1 ] && echo yes || echo no)"
+JWT=$(curl -s $B/api/auth/token -b "$T/pat.jar" | python3 -c "import sys,json;print(json.load(sys.stdin).get('token',''))")
+check "bearer JWT authenticates" 200 "$(status $B/api/account/me -H "Authorization: Bearer $JWT")"
+check "bearer credential reported" jwt "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['credential'])")"
+check "tampered JWT -> 401" 401 "$(status $B/api/account/me -H "Authorization: Bearer ${JWT}x")"
+check "unsigned JWT -> 401" 401 "$(status $B/api/account/me -H "Authorization: Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJhZG1pbiJ9.")"
+check "JWT cannot escalate role" USER "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['user']['role'])")"
+
+echo
+echo "=== 11. cancellation + transitions ==="
+check "patient cancels own appointment" 200 "$(status -X POST $B/api/appointments/$APP_ID/cancel -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"reason":"Schedule conflict, will rebook"}')"
+check "second cancel -> 409" 409 "$(status -X POST $B/api/appointments/$APP_ID/cancel -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"reason":"Again please cancel this"}')"
+check "released slot rebookable" 201 "$(status -X POST $B/api/appointments -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"slotId\":\"$SLOT_ID\"}")"
+APP2=$(jget "['data']['_id']")
+check "doctor confirms appointment" 200 "$(status -X PATCH $B/api/appointments/$APP2/status -H "$CT" -H "$O" -b "$T/doc.jar" -d '{"status":"CONFIRMED"}')"
+check "invalid transition rejected" 409 "$(status -X PATCH $B/api/appointments/$APP2/status -H "$CT" -H "$O" -b "$T/doc.jar" -d '{"status":"COMPLETED"}')"
+check "patient cannot transition status -> 403" 403 "$(status -X PATCH $B/api/appointments/$APP2/status -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"status":"IN_PROGRESS"}')"
+
+echo
+echo "=== 12. records, reviews, profile, contact ==="
+check "patient saves medical profile" 200 "$(status -X PUT $B/api/records/me/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"bloodGroup":"B+","allergies":["Penicillin"],"conditions":["Hypertension"],"medications":["Amlodipine 5mg"]}')"
+check "patient records a symptom" 201 "$(status -X POST $B/api/records/me/symptoms -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"symptoms":"Occasional dizziness when standing up quickly","severity":"MILD"}')"
+check "review before completion -> 403" 403 "$(status -X POST $B/api/reviews -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"appointmentId\":\"$APP2\",\"rating\":5,\"comment\":\"Very thorough consultation and everything was explained clearly.\"}")"
+check "patient updates own profile" 200 "$(status -X PATCH $B/api/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"phone":"+8801711000111","bio":"Managing hypertension with a monthly review."}')"
+check "avatar upload reports unconfigured" 422 "$(status -X POST $B/api/profile/avatar -H "$CT" -H "$O" -b "$T/pat.jar" -d "{\"image\":\"$(python3 -c "print('A'*80)")\"}")"
+check "contact ticket accepted" 201 "$(status -X POST $B/api/contact -H "$CT" -H "$O" -d '{"name":"Test User","email":"test@example.com","subject":"Verification timeline","message":"Could you confirm how long practitioner verification usually takes?"}')"
+check "contact validation rejects bad input" 400 "$(status -X POST $B/api/contact -H "$CT" -H "$O" -d '{"name":"T","email":"bad","subject":"x","message":"short"}')"
+
+echo
+echo "=== 13. audit trail ==="
+check "audit log readable by admin" 200 "$(status $B/api/admin/audit-logs -b "$T/admin.jar")"
+check "verification was audited" yes "$([ "$(python3 -c "import json;print(len(json.load(open('$T/body.json'))['data']['items']))")" -ge 1 ] && echo yes || echo no)"
+check "audit log denied to patient" 403 "$(status $B/api/admin/audit-logs -b "$T/pat.jar")"
+
+echo
+echo "================================"
+echo " PASSED: $PASS    FAILED: $FAIL"
+echo "================================"
+[ "$FAIL" -eq 0 ]

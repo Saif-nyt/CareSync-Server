@@ -1,0 +1,209 @@
+import { Router } from 'express';
+import type { Request, Response } from 'express';
+import { z } from 'zod';
+
+import { COLLECTIONS, db, userFilter, users } from '../../db/collections.js';
+import { authOf, requireAdmin, requireAuth, validate, validatedBody } from '../../middlewares/index.js';
+import { recordAudit, listAuditLogs } from '../../services/audit.service.js';
+import { normalizeAccountStatus, normalizeRole, ROLES } from '../../types/auth.js';
+import { ApiError, asyncHandler, sendSuccess } from '../../utils/index.js';
+import { listDoctorsForAdmin, setVerification, syncDoctorAccountStatus } from '../doctors/doctors.service.js';
+
+/* -------------------------------------------------------------------------- */
+/* Practitioner verification                                                  */
+/* -------------------------------------------------------------------------- */
+
+async function listPendingDoctors(_req: Request, res: Response): Promise<void> {
+  const items = await listDoctorsForAdmin('PENDING');
+  sendSuccess(res, { statusCode: 200, message: 'Pending applications', data: { items } });
+}
+
+async function listAllDoctors(req: Request, res: Response): Promise<void> {
+  const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+  const items = await listDoctorsForAdmin(status);
+  sendSuccess(res, { statusCode: 200, message: 'Practitioners', data: { items } });
+}
+
+const verifySchema = z.object({
+  decision: z.enum(['VERIFIED', 'REJECTED']),
+  notes: z.string().trim().max(500).optional(),
+});
+
+async function verifyDoctorController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const body = validatedBody<{ decision: 'VERIFIED' | 'REJECTED'; notes?: string }>(res);
+
+  const doctor = await setVerification(String(req.params.id), body.decision, body.notes);
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: body.decision === 'VERIFIED' ? 'DOCTOR_VERIFIED' : 'DOCTOR_REJECTED',
+    targetType: 'DOCTOR',
+    targetId: doctor._id,
+    reason: body.notes,
+    meta: { doctorUserId: doctor.userId },
+  });
+
+  sendSuccess(res, { statusCode: 200, message: `Application ${body.decision.toLowerCase()}`, data: doctor });
+}
+
+/* -------------------------------------------------------------------------- */
+/* User management                                                            */
+/* -------------------------------------------------------------------------- */
+
+async function listUsers(req: Request, res: Response): Promise<void> {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const role = typeof req.query.role === 'string' ? req.query.role : '';
+  const limit = Math.min(Number(req.query.limit ?? 50), 100);
+
+  const filter: Record<string, unknown> = {};
+
+  if (q) {
+    filter.$or = [
+      { name: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
+      { email: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
+    ];
+  }
+  if (role && (ROLES as readonly string[]).includes(role)) filter.role = role;
+
+  const items = await users()
+    .find(filter)
+    .project({ _id: 1, name: 1, email: 1, role: 1, providerType: 1, verificationStatus: 1, status: 1, createdAt: 1 })
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .toArray();
+
+  sendSuccess(res, { statusCode: 200, message: 'Users', data: { items } });
+}
+
+const roleSchema = z.object({ role: z.enum(ROLES) });
+
+async function changeUserRole(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const body = validatedBody<{ role: (typeof ROLES)[number] }>(res);
+  const targetId = String(req.params.id);
+
+  if (targetId === auth.userId) {
+    throw ApiError.forbidden('You cannot change your own role.');
+  }
+
+  const target = await users().findOne(userFilter(targetId));
+  if (!target) throw ApiError.notFound('User not found.');
+
+  const updated = await users().findOneAndUpdate(
+    userFilter(targetId),
+    { $set: { role: body.role, updatedAt: new Date() } },
+    { returnDocument: 'after' },
+  );
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: 'USER_ROLE_CHANGED',
+    targetType: 'USER',
+    targetId,
+    reason: `Role changed from ${normalizeRole(target.role)} to ${body.role}`,
+  });
+
+  sendSuccess(res, { statusCode: 200, message: 'Role updated', data: { id: updated?._id, role: body.role } });
+}
+
+const suspendSchema = z.object({ reason: z.string().trim().min(3).max(300) });
+
+async function suspendUser(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const targetId = String(req.params.id);
+  const body = validatedBody<{ reason: string }>(res);
+
+  if (targetId === auth.userId) throw ApiError.forbidden('You cannot suspend your own account.');
+
+  const target = await users().findOne(userFilter(targetId));
+  if (!target) throw ApiError.notFound('User not found.');
+  if (normalizeRole(target.role) === 'ADMIN') {
+    throw ApiError.forbidden('Administrator accounts cannot be suspended from here.');
+  }
+
+  await users().updateOne(
+    userFilter(targetId),
+    { $set: { status: 'SUSPENDED', suspendedReason: body.reason, suspendedAt: new Date(), updatedAt: new Date() } },
+  );
+
+  // Suspension must revoke capability immediately (BR-24), including listings.
+  await syncDoctorAccountStatus(targetId, 'SUSPENDED');
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: 'USER_SUSPENDED',
+    targetType: 'USER',
+    targetId,
+    reason: body.reason,
+  });
+
+  sendSuccess(res, { statusCode: 200, message: 'Account suspended', data: { id: targetId } });
+}
+
+async function reactivateUser(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const targetId = String(req.params.id);
+
+  const target = await users().findOne(userFilter(targetId));
+  if (!target) throw ApiError.notFound('User not found.');
+
+  await users().updateOne(
+    userFilter(targetId),
+    { $set: { status: 'ACTIVE', suspendedReason: null, suspendedAt: null, updatedAt: new Date() } },
+  );
+
+  await syncDoctorAccountStatus(targetId, 'ACTIVE');
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: 'USER_REACTIVATED',
+    targetType: 'USER',
+    targetId,
+  });
+
+  sendSuccess(res, { statusCode: 200, message: 'Account reactivated', data: { id: targetId } });
+}
+
+async function getUser(req: Request, res: Response): Promise<void> {
+  const target = await users().findOne(
+    userFilter(String(req.params.id)),
+    { projection: { _id: 1, name: 1, email: 1, role: 1, providerType: 1, verificationStatus: 1, status: 1, phone: 1, bio: 1, createdAt: 1 } },
+  );
+
+  if (!target) throw ApiError.notFound('User not found.');
+
+  const doctor = await db().collection(COLLECTIONS.doctors).findOne({ userId: target._id });
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: 'User',
+    data: { user: { ...target, status: normalizeAccountStatus(target.status) }, doctor },
+  });
+}
+
+async function getAudit(req: Request, res: Response): Promise<void> {
+  const limit = Math.min(Number(req.query.limit ?? 100), 200);
+  const items = await listAuditLogs(limit);
+  sendSuccess(res, { statusCode: 200, message: 'Audit log', data: { items } });
+}
+
+export const adminRoutes: Router = Router();
+
+adminRoutes.use(requireAuth, requireAdmin);
+
+adminRoutes.get('/doctors/pending', asyncHandler(listPendingDoctors));
+adminRoutes.get('/doctors', asyncHandler(listAllDoctors));
+adminRoutes.post('/doctors/:id/verify', validate({ body: verifySchema }), asyncHandler(verifyDoctorController));
+
+adminRoutes.get('/users', asyncHandler(listUsers));
+adminRoutes.get('/users/:id', asyncHandler(getUser));
+adminRoutes.patch('/users/:id/role', validate({ body: roleSchema }), asyncHandler(changeUserRole));
+adminRoutes.post('/users/:id/suspend', validate({ body: suspendSchema }), asyncHandler(suspendUser));
+adminRoutes.post('/users/:id/reactivate', asyncHandler(reactivateUser));
+
+adminRoutes.get('/audit-logs', asyncHandler(getAudit));
