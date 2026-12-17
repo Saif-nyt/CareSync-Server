@@ -13,7 +13,7 @@
 
 import { betterAuth } from 'better-auth';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { jwt } from 'better-auth/plugins';
 
 import { getDb } from './database.js';
@@ -35,6 +35,22 @@ const db = getDb();
  * provider is absent rather than broken: the API reports `googleEnabled: false`
  * and the UI hides the button.
  */
+/**
+ * Assignment password rule (`FR-AUTH-08`): at least 6 characters with one
+ * uppercase and one lowercase letter. Better Auth enforces the length; this
+ * hook adds the mixed-case rule server-side so it cannot be bypassed by
+ * calling the auth API directly.
+ */
+const PASSWORD_POLICY_MESSAGE =
+  'Password must be at least 6 characters and include at least one uppercase and one lowercase letter.';
+
+function assertPasswordPolicy(password: unknown): void {
+  if (typeof password !== 'string') return;
+  if (password.length < 6 || !/[a-z]/.test(password) || !/[A-Z]/.test(password)) {
+    throw new APIError('BAD_REQUEST', { message: PASSWORD_POLICY_MESSAGE });
+  }
+}
+
 const socialProviders = env.googleOAuthEnabled
   ? {
       google: {
@@ -144,6 +160,18 @@ export const auth = betterAuth({
       },
     }),
   ],
+
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      const body = ctx.body as Record<string, unknown> | undefined;
+
+      if (ctx.path === '/sign-up/email') {
+        assertPasswordPolicy(body?.password);
+      } else if (ctx.path === '/change-password' || ctx.path === '/reset-password') {
+        assertPasswordPolicy(body?.newPassword);
+      }
+    }),
+  },
 
   databaseHooks: {
     user: {

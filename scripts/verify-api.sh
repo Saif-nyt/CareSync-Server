@@ -48,8 +48,10 @@ check "admin sign-in" 200 "$(python3 -c "import json;print(200 if json.load(open
 
 echo
 echo "=== 2b. password policy ==="
-check "6+ character password accepted" 200 "$(status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -c "$T/policy.jar" -d '{"name":"Policy Tester","email":"policy.'"$RANDOM"'@example.com","password":"Abcdef1","providerType":"PATIENT"}')"
+check "6+ character mixed-case password accepted" 200 "$(status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -c "$T/policy.jar" -d '{"name":"Policy Tester","email":"policy.'"$RANDOM"'@example.com","password":"Abcdef1","providerType":"PATIENT"}')"
 check "5-character password rejected" 400 "$(status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -d '{"name":"Policy Tester","email":"policy2.'"$RANDOM"'@example.com","password":"Abcd1","providerType":"PATIENT"}')"
+check "lowercase-only password rejected" 400 "$(status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -d '{"name":"Policy Tester","email":"policy3.'"$RANDOM"'@example.com","password":"abcdef1","providerType":"PATIENT"}')"
+check "uppercase-only password rejected" 400 "$(status -X POST $B/api/auth/sign-up/email -H "$CT" -H "$O" -d '{"name":"Policy Tester","email":"policy4.'"$RANDOM"'@example.com","password":"ABCDEF1","providerType":"PATIENT"}')"
 
 echo
 echo "=== 3. unverified operator is gated (BR-38) ==="
