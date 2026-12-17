@@ -220,6 +220,10 @@ async function createPrescription(req: Request, res: Response): Promise<void> {
     throw ApiError.forbidden('You can only prescribe for your own consultations.');
   }
 
+  if (appointment.status !== 'COMPLETED' && appointment.status !== 'IN_PROGRESS') {
+    throw ApiError.badRequest('Prescriptions can be issued once the consultation is underway.');
+  }
+
   const document: PrescriptionDocument = {
     _id: newId(),
     appointmentId: appointment._id,

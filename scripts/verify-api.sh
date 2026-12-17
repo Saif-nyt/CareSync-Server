@@ -189,6 +189,8 @@ check "patient saves medical profile" 200 "$(status -X PUT $B/api/records/me/pro
 check "patient records a symptom" 201 "$(status -X POST $B/api/records/me/symptoms -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"symptoms":"Occasional dizziness when standing up quickly","severity":"MILD"}')"
 REVIEW_BODY=$(printf '{"appointmentId":"%s","rating":5,"comment":"Very thorough consultation and everything was explained clearly."}' "$APP2")
 check "review before completion -> 403" 403 "$(status -X POST $B/api/reviews -H "$CT" -H "$O" -b "$T/pat.jar" -d "$REVIEW_BODY")"
+RX_BODY=$(printf '{"appointmentId":"%s","items":[{"medicine":"Amlodipine 5mg","dosage":"1 tablet daily","duration":"30 days"}]}' "$APP2")
+check "prescription before consultation -> 400" 400 "$(status -X POST $B/api/records/prescriptions -H "$CT" -H "$O" -b "$T/doc.jar" -d "$RX_BODY")"
 check "patient updates own profile" 200 "$(status -X PATCH $B/api/profile -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"phone":"+8801711000111","bio":"Managing hypertension with a monthly review."}')"
 check "profile read returns full details" 200 "$(status $B/api/profile/me -b "$T/pat.jar")"
 check "profile read includes saved phone" "+8801711000111" "$(jget "['data']['phone']")"
