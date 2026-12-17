@@ -3,7 +3,7 @@
  * controllers stay thin and free of database details.
  */
 
-import { getDb } from '../config/index.js';
+import { userFilter, users } from '../db/collections.js';
 import {
   resolveRole,
   resolveVerificationStatus,
@@ -12,15 +12,6 @@ import {
   type VerificationStatus,
 } from '../types/auth.js';
 import { ApiError } from '../utils/index.js';
-
-/** Better Auth's default collection for its `user` model. */
-const USER_COLLECTION = 'user';
-
-/** Better Auth stores its string `id` as the document `_id`. */
-interface UserDocument {
-  _id: string;
-  [key: string]: unknown;
-}
 
 export interface OperatorRegistration {
   providerType: ProviderType;
@@ -41,8 +32,8 @@ export async function registerOperator(
   const role = resolveRole(providerType);
   const verificationStatus = resolveVerificationStatus(providerType);
 
-  const result = await getDb().collection<UserDocument>(USER_COLLECTION).updateOne(
-    { _id: userId },
+  const result = await users().updateOne(
+    userFilter(userId),
     {
       $set: {
         providerType,

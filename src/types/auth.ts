@@ -18,6 +18,14 @@ export type ProviderType = (typeof PROVIDER_TYPES)[number];
 export const VERIFICATION_STATUSES = ['NOT_REQUIRED', 'PENDING', 'VERIFIED', 'REJECTED'] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
+export const ACCOUNT_STATUSES = ['ACTIVE', 'SUSPENDED'] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+/** Existing documents predate the `status` field, so absent means active. */
+export function normalizeAccountStatus(value: unknown): AccountStatus {
+  return value === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE';
+}
+
 /** Provider types that represent care providers rather than patients. */
 export const OPERATOR_PROVIDER_TYPES: readonly ProviderType[] = ['DOCTOR', 'CLINIC'];
 

@@ -1,9 +1,5 @@
 /**
  * Centralized, validated environment configuration.
- *
- * Every environment variable the API depends on is validated here with Zod, so
- * a broken `.env` fails fast at startup instead of surfacing later as a
- * confusing runtime error.
  */
 
 import dotenv from 'dotenv';
@@ -32,7 +28,6 @@ const envSchema = z
     /** Origin(s) allowed by CORS and by Better Auth's `trustedOrigins`. */
     FRONTEND_URL: z.string().trim().min(1).default('http://localhost:3000'),
 
-    /** MongoDB connection string. Must include a database name. */
     MONGODB_URI: z
       .string()
       .trim()
@@ -46,7 +41,6 @@ const envSchema = z
         'MONGODB_URI must include a database name, e.g. mongodb://127.0.0.1:27017/caresync',
       ),
 
-    /** Signing key for sessions/cookies. Must be >= 32 characters. */
     BETTER_AUTH_SECRET: z
       .string()
       .min(32, 'BETTER_AUTH_SECRET must be at least 32 characters')
@@ -55,12 +49,23 @@ const envSchema = z
         'BETTER_AUTH_SECRET still contains the example placeholder — generate a real secret',
       ),
 
-    /** Public URL of this API, used to build OAuth callback URLs. */
     BETTER_AUTH_URL: z.url('BETTER_AUTH_URL must be a valid URL'),
 
     /** Optional: Google OAuth is only enabled when both values are present. */
     GOOGLE_CLIENT_ID: optionalNonEmpty,
     GOOGLE_CLIENT_SECRET: optionalNonEmpty,
+
+    /** Optional: avatar uploads. Endpoint reports a clear error when absent. */
+    IMGBB_API_KEY: optionalNonEmpty,
+
+    /** Optional: credentials for the seeded administrator account. */
+    ADMIN_EMAIL: optionalNonEmpty,
+    ADMIN_PASSWORD: optionalNonEmpty,
+
+    /** Rate limiting (requests per window per IP) for the auth surface. */
+    RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+    RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
+    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
   })
   .superRefine((data, ctx) => {
     const hasId = Boolean(data.GOOGLE_CLIENT_ID);
@@ -97,21 +102,21 @@ function loadEnv(): Env {
 
 const parsed = loadEnv();
 
-/** Comma-separated `FRONTEND_URL` values, normalized into a clean origin list. */
 const frontendOrigins: readonly string[] = parsed.FRONTEND_URL.split(',')
   .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter((origin) => origin.length > 0);
 
 const googleOAuthEnabled = Boolean(parsed.GOOGLE_CLIENT_ID && parsed.GOOGLE_CLIENT_SECRET);
+const imageUploadEnabled = Boolean(parsed.IMGBB_API_KEY);
+const adminSeedEnabled = Boolean(parsed.ADMIN_EMAIL && parsed.ADMIN_PASSWORD);
 
 export const env = {
   ...parsed,
   NODE_ENV: parsed.NODE_ENV as NodeEnvironment,
-  FRONTEND_URL: parsed.FRONTEND_URL,
-  /** Origins allowed by CORS and trusted by Better Auth. */
   frontendOrigins,
-  /** `true` only when both Google credentials are present. */
   googleOAuthEnabled,
+  imageUploadEnabled,
+  adminSeedEnabled,
   isProduction: parsed.NODE_ENV === 'production',
   isDevelopment: parsed.NODE_ENV === 'development',
   isTest: parsed.NODE_ENV === 'test',

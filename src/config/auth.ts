@@ -14,6 +14,7 @@
 import { betterAuth } from 'better-auth';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import { APIError } from 'better-auth/api';
+import { jwt } from 'better-auth/plugins';
 
 import { getDb } from './database.js';
 import { env } from './env.js';
@@ -89,6 +90,13 @@ export const auth = betterAuth({
         defaultValue: 'NOT_REQUIRED',
         input: false,
       },
+      /** Account lifecycle. `SUSPENDED` revokes every capability immediately. */
+      status: {
+        type: ['ACTIVE', 'SUSPENDED'],
+        required: false,
+        defaultValue: 'ACTIVE',
+        input: false,
+      },
     },
   },
 
@@ -108,6 +116,34 @@ export const auth = betterAuth({
       path: '/',
     },
   },
+
+  /**
+   * Official JWT plugin (assignment challenge CH-3).
+   *
+   * `/api/auth/token` mints a JWT for the current session and `/api/auth/jwks`
+   * publishes the verification keys. The API accepts either the session cookie
+   * or a Bearer JWT and resolves both through one authorization layer — see
+   * `docs/requirements/06-jwt-authentication-approach.md`.
+   */
+  plugins: [
+    jwt({
+      jwt: {
+        issuer: env.BETTER_AUTH_URL,
+        audience: env.BETTER_AUTH_URL,
+        expirationTime: '15m',
+        definePayload: ({ user, session }) => ({
+          sub: user.id,
+          sid: session.id,
+          email: user.email,
+          role: user.role,
+          providerType: user.providerType,
+        }),
+      },
+      jwks: {
+        keyPairConfig: { alg: 'EdDSA', crv: 'Ed25519' },
+      },
+    }),
+  ],
 
   databaseHooks: {
     user: {

@@ -55,4 +55,12 @@ export class ApiError extends Error {
   static internal(message = 'Internal server error', cause?: unknown): ApiError {
     return new ApiError(message, { statusCode: 500, isOperational: false, cause });
   }
+
+  static tooManyRequests(message = 'Too many requests', details?: ApiErrorDetails): ApiError {
+    return new ApiError(message, { statusCode: 429, details });
+  }
+
+  static unprocessable(message = 'Unprocessable entity', details?: ApiErrorDetails): ApiError {
+    return new ApiError(message, { statusCode: 422, details });
+  }
 }

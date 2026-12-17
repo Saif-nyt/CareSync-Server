@@ -1,0 +1,78 @@
+/**
+ * Index provisioning.
+ *
+ * The two constraints that matter most for correctness:
+ *
+ *  1. `slots` — unique `(doctorId, startAt)` stops duplicate/overlapping slot
+ *     creation at the database level.
+ *  2. `appointments` — a **unique partial index on `slotId`** covering the
+ *     active statuses. This is the authoritative double-booking guard: two
+ *     simultaneous booking requests race, MongoDB accepts exactly one, and the
+ *     loser receives a duplicate-key error that the API maps to `409`.
+ *
+ * Application-level checks are still performed for good error messages, but the
+ * index is what makes the guarantee real under concurrency.
+ */
+
+import { COLLECTIONS } from './collections.js';
+import { db } from './collections.js';
+import { logger } from '../utils/index.js';
+
+/** Appointment statuses that occupy a slot. */
+export const ACTIVE_APPOINTMENT_STATUSES = ['PENDING', 'CONFIRMED', 'IN_PROGRESS'] as const;
+export const TERMINAL_APPOINTMENT_STATUSES = ['COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
+
+export async function ensureIndexes(): Promise<void> {
+  const database = db();
+
+  await Promise.all([
+    database.collection(COLLECTIONS.departments).createIndex({ slug: 1 }, { unique: true }),
+    database.collection(COLLECTIONS.departments).createIndex({ name: 1 }),
+
+    database.collection(COLLECTIONS.doctors).createIndex({ userId: 1 }, { unique: true }),
+    database.collection(COLLECTIONS.doctors).createIndex({ verificationStatus: 1, ratingAvg: -1 }),
+    database
+      .collection(COLLECTIONS.doctors)
+      .createIndex({ departmentId: 1, consultationFee: 1, city: 1 }),
+    database.collection(COLLECTIONS.doctors).createIndex({ name: 1 }),
+
+    database.collection(COLLECTIONS.clinics).createIndex({ userId: 1 }, { unique: true }),
+    database.collection(COLLECTIONS.clinics).createIndex({ city: 1 }),
+
+    database.collection(COLLECTIONS.slots).createIndex({ doctorId: 1, startAt: 1 }, { unique: true }),
+    database.collection(COLLECTIONS.slots).createIndex({ doctorId: 1, status: 1, startAt: 1 }),
+
+    database.collection(COLLECTIONS.appointments).createIndex(
+      { slotId: 1 },
+      { unique: true, partialFilterExpression: { status: { $in: [...ACTIVE_APPOINTMENT_STATUSES] } } },
+    ),
+    database.collection(COLLECTIONS.appointments).createIndex({ patientId: 1, scheduledAt: -1 }),
+    database.collection(COLLECTIONS.appointments).createIndex({ doctorId: 1, scheduledAt: -1 }),
+    database.collection(COLLECTIONS.appointments).createIndex({ doctorId: 1, status: 1 }),
+    database.collection(COLLECTIONS.appointments).createIndex({ status: 1, scheduledAt: -1 }),
+
+    database.collection(COLLECTIONS.patientProfiles).createIndex({ userId: 1 }, { unique: true }),
+
+    database.collection(COLLECTIONS.records).createIndex({ patientId: 1, createdAt: -1 }),
+    database.collection(COLLECTIONS.records).createIndex({ appointmentId: 1 }),
+    database.collection(COLLECTIONS.records).createIndex({ doctorId: 1, createdAt: -1 }),
+
+    database.collection(COLLECTIONS.prescriptions).createIndex({ patientId: 1, createdAt: -1 }),
+    database.collection(COLLECTIONS.prescriptions).createIndex({ appointmentId: 1 }),
+
+    database.collection(COLLECTIONS.reviews).createIndex({ appointmentId: 1 }, { unique: true }),
+    database.collection(COLLECTIONS.reviews).createIndex({ doctorId: 1, createdAt: -1 }),
+
+    database.collection(COLLECTIONS.contactMessages).createIndex({ createdAt: -1 }),
+    database.collection(COLLECTIONS.contactMessages).createIndex({ status: 1 }),
+
+    database
+      .collection(COLLECTIONS.savedSpecialists)
+      .createIndex({ patientId: 1, doctorId: 1 }, { unique: true }),
+
+    database.collection(COLLECTIONS.auditLogs).createIndex({ createdAt: -1 }),
+    database.collection(COLLECTIONS.auditLogs).createIndex({ actorId: 1, createdAt: -1 }),
+  ]);
+
+  logger.info('Database indexes ensured.');
+}
