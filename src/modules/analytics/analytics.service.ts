@@ -88,7 +88,7 @@ export async function getOperatorAnalytics(doctorUserId: string): Promise<Operat
   const rating = await db()
     .collection(COLLECTIONS.reviews)
     .aggregate<{ _id: null; avg: number; count: number }>([
-      { $match: { doctorId } },
+      { $match: { doctorId, hidden: false } },
       { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
       { $project: { _id: 0, avg: 1, count: 1 } },
     ])
@@ -186,6 +186,7 @@ export async function getPlatformAnalytics(): Promise<PlatformAnalytics> {
   const rating = await database
     .collection(COLLECTIONS.reviews)
     .aggregate<{ _id: null; avg: number; count: number }>([
+      { $match: { hidden: false } },
       { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
       { $project: { _id: 0, avg: 1, count: 1 } },
     ])
