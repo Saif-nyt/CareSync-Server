@@ -8,10 +8,10 @@ import { getDoctorByUserId } from '../doctors/doctors.service.js';
  * to produce monthly appointment volume, total appointments and the average
  * patient rating for the calling practitioner.
  *
- * Revenue: payment integration is excluded, so every appointment carries
- * `paymentStatus: 'NOT_APPLICABLE'`. The pipeline still *sums* paid amounts, so
- * the number becomes real the moment payments exist — it is `0` today, never
- * estimated or fabricated.
+ * Revenue is the sum of `amountPaid` on appointments whose `paymentStatus`
+ * is `PAID` — that field is written only by verified Stripe webhook
+ * processing (see the payments module). Pending, failed and refunded payments
+ * never contribute to revenue.
  */
 export interface OperatorAnalytics {
   totals: {
@@ -24,7 +24,7 @@ export interface OperatorAnalytics {
     ratingCount: number;
   };
   months: Array<{ month: string; appointments: number; completed: number; revenue: number }>;
-  paymentAnalyticsAvailable: false;
+  paymentAnalyticsAvailable: true;
 }
 
 interface MonthRow {
@@ -108,7 +108,7 @@ export async function getOperatorAnalytics(doctorUserId: string): Promise<Operat
       ratingCount: ratingRow?.count ?? 0,
     },
     months: monthly,
-    paymentAnalyticsAvailable: false,
+    paymentAnalyticsAvailable: true,
   };
 }
 
@@ -129,7 +129,7 @@ export interface PlatformAnalytics {
   contactMessages: number;
   topSpecialties: Array<{ department: string; count: number }>;
   monthly: Array<{ month: string; appointments: number }>;
-  paymentAnalyticsAvailable: false;
+  paymentAnalyticsAvailable: true;
 }
 
 export async function getPlatformAnalytics(): Promise<PlatformAnalytics> {
@@ -210,6 +210,6 @@ export async function getPlatformAnalytics(): Promise<PlatformAnalytics> {
     contactMessages,
     topSpecialties,
     monthly,
-    paymentAnalyticsAvailable: false,
+    paymentAnalyticsAvailable: true,
   };
 }

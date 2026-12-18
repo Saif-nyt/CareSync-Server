@@ -134,7 +134,7 @@ check "GET /api/analytics/operator" 200 "$(status $B/api/analytics/operator -b "
 APPT_TOTAL=$(jget "['data']['totals']['appointments']")
 check "aggregation counts appointments" yes "$([ "${APPT_TOTAL:-0}" -ge 1 ] && echo yes || echo no)"
 check "revenue reported as zero (no payments)" 0 "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['totals']['revenue'])")"
-check "payment analytics flagged unavailable" False "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['paymentAnalyticsAvailable'])")"
+check "payment analytics enabled" True "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['paymentAnalyticsAvailable'])")"
 check "admin platform analytics" 200 "$(status $B/api/analytics/platform -b "$T/admin.jar")"
 
 echo
