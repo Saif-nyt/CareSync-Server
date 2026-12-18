@@ -107,6 +107,16 @@ const envSchema = z
       .union([z.boolean(), z.string()])
       .optional()
       .transform((value) => value === true || value === 'true' || value === '1'),
+
+    /**
+     * Explicit demo-catalogue switch for deployed environments. When true,
+     * ONLY curated `doctors-json-seed` profiles (clearly labelled DEMO PROFILE)
+     * may appear publicly. E2E fixtures always remain hidden. Default: false.
+     */
+    ENABLE_DEMO_DOCTORS: z
+      .union([z.boolean(), z.string()])
+      .optional()
+      .transform((value) => value === true || value === 'true' || value === '1'),
   })
   .superRefine((data, ctx) => {
     const hasId = Boolean(data.GOOGLE_CLIENT_ID);
@@ -155,6 +165,10 @@ const stripeWebhookEnabled = Boolean(parsed.STRIPE_WEBHOOK_SECRET);
 const isProductionRuntime =
   parsed.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 const includeTestFixtures = !isProductionRuntime && parsed.INCLUDE_TEST_FIXTURES;
+const demoDoctorsVisible = parsed.ENABLE_DEMO_DOCTORS || includeTestFixtures;
+const stripeLiveMode = Boolean(
+  parsed.STRIPE_SECRET_KEY && /^(sk|rk)_live_/.test(parsed.STRIPE_SECRET_KEY),
+);
 
 export const env = {
   ...parsed,
@@ -167,6 +181,8 @@ export const env = {
   stripeWebhookEnabled,
   isProductionRuntime,
   includeTestFixtures,
+  demoDoctorsVisible,
+  stripeLiveMode,
   isProduction: parsed.NODE_ENV === 'production',
   isDevelopment: parsed.NODE_ENV === 'development',
   isTest: parsed.NODE_ENV === 'test',

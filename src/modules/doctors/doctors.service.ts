@@ -18,12 +18,22 @@ type DoctorRecord = DoctorDocument & { account?: unknown };
 export type DoctorListItem = Omit<
   DoctorDocument,
   'credentials' | 'registrationNumber' | 'isTestFixture' | 'fixtureSource'
->;
+> & {
+  /** True only for curated demonstration profiles; never true for E2E fixtures. */
+  isDemoProfile: boolean;
+};
 
-/** Marker used by scripts/seed-doctors.ts for curated development fixtures. */
+/** Marker used by scripts/seed-doctors.ts for curated demo/test profiles. */
 export const CURATED_FIXTURE_SOURCE = 'doctors-json-seed';
 
-/** Strips admin-only and internal fields from anything returned publicly. */
+/** Curated demo profiles are distinct from genuine and E2E fixture profiles. */
+export function isDemoDoctorProfile(
+  doctor: Pick<DoctorDocument, 'isTestFixture' | 'fixtureSource'>,
+): boolean {
+  return doctor.isTestFixture === true && doctor.fixtureSource === CURATED_FIXTURE_SOURCE;
+}
+
+/** Strips admin-only/internal fields and exposes only the public demo label. */
 function toPublic(doc: DoctorRecord): DoctorListItem {
   const {
     credentials: _credentials,
@@ -33,7 +43,7 @@ function toPublic(doc: DoctorRecord): DoctorListItem {
     account: _account,
     ...rest
   } = doc;
-  return rest;
+  return { ...rest, isDemoProfile: isDemoDoctorProfile(doc) };
 }
 
 function isDuplicateKeyError(
@@ -98,7 +108,7 @@ function publicProfileCompletenessExpr(): Document {
 }
 
 function publicFixtureCondition(): Document {
-  if (env.includeTestFixtures) {
+  if (env.demoDoctorsVisible) {
     return {
       $or: [
         { isTestFixture: { $ne: true } },

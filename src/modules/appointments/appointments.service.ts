@@ -1,8 +1,9 @@
 import type { Filter } from 'mongodb';
 
+import { env } from '../../config/index.js';
 import { COLLECTIONS, db } from '../../db/collections.js';
 import { ApiError, newId, paginate, skipOf, type Paginated } from '../../utils/index.js';
-import { getDoctorByUserId } from '../doctors/doctors.service.js';
+import { getDoctorById, getDoctorByUserId, isDemoDoctorProfile } from '../doctors/doctors.service.js';
 import { syncPaymentsOnAppointmentCancelled } from '../payments/payments.service.js';
 import { claimSlot, getSlot, isDuplicateKey, releaseSlot } from '../slots/slots.service.js';
 import {
@@ -39,6 +40,13 @@ export async function bookAppointment(
   }
   if (slot.startAt.getTime() <= Date.now()) {
     throw ApiError.badRequest('That slot is in the past. Please choose an upcoming time.');
+  }
+
+  const doctor = await getDoctorById(slot.doctorId);
+  if (doctor && isDemoDoctorProfile(doctor) && env.stripeLiveMode) {
+    throw ApiError.forbidden(
+      'Demo practitioner booking is disabled while live payments are configured.',
+    );
   }
 
   // Reject a second active appointment for the same patient at the same time.

@@ -124,7 +124,14 @@ async function main(): Promise<void> {
     );
   }
 
-  const fixturePassword = process.env.SEED_DOCTOR_PASSWORD ?? 'DoctorFixture123';
+  const localTarget = isLocalMongo(env.MONGODB_URI);
+  const providedFixturePassword = process.env.SEED_DOCTOR_PASSWORD;
+  if (APPLY && !localTarget && !providedFixturePassword) {
+    throw new Error(
+      'SEED_DOCTOR_PASSWORD is required when applying demo accounts to a non-local database.',
+    );
+  }
+  const fixturePassword = providedFixturePassword ?? 'DoctorFixture123';
   if (
     fixturePassword.length < 6 ||
     !/[a-z]/.test(fixturePassword) ||

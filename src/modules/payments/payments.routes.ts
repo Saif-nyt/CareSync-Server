@@ -5,6 +5,7 @@ import { asyncHandler } from '../../utils/index.js';
 import {
   createCheckoutController,
   getAppointmentPaymentsController,
+  getPaymentConfigController,
   getPaymentController,
   listAdminPaymentsController,
   listMyPaymentsController,
@@ -21,6 +22,9 @@ import {
  * enforced server-side.
  */
 export const paymentRoutes: Router = Router();
+
+// Public, non-secret runtime flags used by the UI and deployment checks.
+paymentRoutes.get('/config', asyncHandler(getPaymentConfigController));
 
 paymentRoutes.use(requireAuth);
 

@@ -6,6 +6,7 @@ import { COLLECTIONS, db } from '../../db/collections.js';
 import { authOf, requireAuth, requireVerifiedOperator, validate, validatedBody } from '../../middlewares/index.js';
 import { ApiError, asyncHandler, newId, sendSuccess } from '../../utils/index.js';
 import { getAppointmentById } from '../appointments/appointments.service.js';
+import { getDoctorById, isDemoDoctorProfile } from '../doctors/doctors.service.js';
 
 /* -------------------------------------------------------------------------- */
 /* Documents                                                                  */
@@ -191,6 +192,11 @@ async function createNote(req: Request, res: Response): Promise<void> {
     throw ApiError.badRequest('Consultation notes can be recorded once the consultation is underway.');
   }
 
+  const doctor = await getDoctorById(appointment.doctorId);
+  if (doctor && isDemoDoctorProfile(doctor)) {
+    throw ApiError.forbidden('Clinical notes are disabled for demo practitioner profiles.');
+  }
+
   const document: RecordDocument = {
     _id: newId(),
     appointmentId: appointment._id,
@@ -222,6 +228,11 @@ async function createPrescription(req: Request, res: Response): Promise<void> {
 
   if (appointment.status !== 'COMPLETED' && appointment.status !== 'IN_PROGRESS') {
     throw ApiError.badRequest('Prescriptions can be issued once the consultation is underway.');
+  }
+
+  const doctor = await getDoctorById(appointment.doctorId);
+  if (doctor && isDemoDoctorProfile(doctor)) {
+    throw ApiError.forbidden('Prescriptions are disabled for demo practitioner profiles.');
   }
 
   const document: PrescriptionDocument = {

@@ -238,7 +238,15 @@ The sample-doctor importer also generates 21 future, non-overlapping 30-minute s
 fixture doctor across the next seven working days (Asia/Dhaka), using the same slot schema and
 booking pipeline as real doctors. Re-running it is idempotent and never overwrites booked slots.
 Public availability endpoints only return upcoming `AVAILABLE` slots for publicly eligible
-doctors, so fixture slots stay hidden in production or whenever `INCLUDE_TEST_FIXTURES` is off.
+doctors, so fixture slots stay hidden unless the appropriate explicit flag is enabled.
+
+Local development uses `INCLUDE_TEST_FIXTURES=true` (never effective on Vercel/production).
+For the deployed demo environment, use the separate explicit `ENABLE_DEMO_DOCTORS=true`
+setting. It only admits curated `doctors-json-seed` profiles, which are returned with
+`isDemoProfile: true` and labelled **DEMO PROFILE** in the UI; E2E fixtures never qualify.
+Demo booking/checkout is blocked server-side whenever live Stripe credentials are configured,
+and clinical notes/prescriptions are rejected for demo practitioners. Non-local seeding also
+requires an explicit `SEED_DOCTOR_PASSWORD` (use a throwaway password; do not reuse one).
 
 The shell scripts exercise real Better Auth cookie-jar sessions and create temporary test accounts,
 slots, appointments and clinics. They read `ADMIN_PASSWORD` from `.env`.
@@ -257,14 +265,20 @@ consistency, automatic refunds, refund webhooks, analytics, transaction audit an
    `PAYMENT_FX_RATE` to the BDT-per-unit conversion you want to charge.
 2. Forward webhooks locally:
    ```bash
-   stripe listen --forward-to localhost:5001/api/webhooks/stripe
+   npm run stripe:listen
    ```
-   Copy the printed `whsec_…` into `STRIPE_WEBHOOK_SECRET` and restart the API.
-3. In the Stripe Dashboard, register the production webhook endpoint
+   This helper reads the Test/Sandbox `STRIPE_SECRET_KEY` from `.env` (ignoring any other
+   account selected in the global Stripe CLI), forwards the six payment lifecycle events to
+   `http://localhost:5001/api/webhooks/stripe`, and syncs the active listener signing secret
+   into the untracked local `.env` without printing it. Restart the API once if the secret
+   changed. Keep the listener running while testing local Checkout. Never copy the production
+   Dashboard endpoint signing secret into the local `.env`.
+3. In the Stripe Dashboard (or via the Stripe API) register the production webhook endpoint
    `https://<api-origin>/api/webhooks/stripe` and subscribe to:
    `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
    `checkout.session.async_payment_failed`, `checkout.session.expired`,
-   `payment_intent.payment_failed`, `charge.refunded`.
+   `payment_intent.payment_failed`, `charge.refunded`. Put that endpoint's signing secret in
+   the deployed `STRIPE_WEBHOOK_SECRET`.
 4. Use Stripe test cards (`4242 4242 4242 4242` succeeds; `4000 0000 0000 9995` is declined) or
    `stripe trigger`. Payments are recorded as paid only after the signed webhook is processed.
 

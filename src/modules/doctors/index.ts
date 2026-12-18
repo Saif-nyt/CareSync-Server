@@ -4,6 +4,7 @@ export {
   getDoctorById,
   getDoctorByUserId,
   getFeaturedDoctors,
+  isDemoDoctorProfile,
   listPublicDoctorIds,
   normalizeDoctorTestFixtureDefaults,
   searchDoctors,

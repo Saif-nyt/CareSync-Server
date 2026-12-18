@@ -21,7 +21,7 @@ import { COLLECTIONS, db } from '../../db/collections.js';
 import type { Role } from '../../types/auth.js';
 import { ApiError, logger, newId, paginate, skipOf, type Paginated } from '../../utils/index.js';
 import type { AppointmentDocument } from '../appointments/appointments.schema.js';
-import { getDoctorByUserId } from '../doctors/doctors.service.js';
+import { getDoctorById, getDoctorByUserId, isDemoDoctorProfile } from '../doctors/doctors.service.js';
 import {
   PAYMENT_STATUSES,
   type AdminPaymentListQuery,
@@ -275,15 +275,22 @@ export async function createCheckoutSession(
   actor: CheckoutActor,
   appointmentId: string,
 ): Promise<CheckoutSessionResult> {
-  // Fail fast with an actionable 503 before writing anything when Stripe is not configured.
-  const stripe = getStripeClient();
-
   const appointment = await appointmentsCollection().findOne({ _id: appointmentId });
 
   // Row-level authorization: never reveal another patient's appointment.
   if (!appointment || appointment.patientId !== actor.userId) {
     throw ApiError.notFound('Appointment not found.');
   }
+
+  const doctor = await getDoctorById(appointment.doctorId);
+  if (doctor && isDemoDoctorProfile(doctor) && env.stripeLiveMode) {
+    throw ApiError.forbidden(
+      'Demo practitioner payments are disabled while live payments are configured.',
+    );
+  }
+
+  // Fail fast with an actionable 503 before writing anything when Stripe is not configured.
+  const stripe = getStripeClient();
 
   assertAppointmentPayable(appointment);
 

@@ -18,6 +18,19 @@ import {
   processStripeWebhookEvent,
 } from './payments.service.js';
 
+/** `GET /api/payments/config` — public payment-mode flags (never exposes keys). */
+export async function getPaymentConfigController(_req: Request, res: Response): Promise<void> {
+  sendSuccess(res, {
+    statusCode: 200,
+    message: 'Payment configuration',
+    data: {
+      stripeEnabled: env.stripeEnabled,
+      liveMode: env.stripeLiveMode,
+      demoDoctorsEnabled: env.demoDoctorsVisible,
+    },
+  });
+}
+
 /** `POST /api/payments/checkout` — patient starts (or resumes) Stripe Checkout. */
 export async function createCheckoutController(req: Request, res: Response): Promise<void> {
   const auth = authOf(req);

@@ -87,6 +87,7 @@ function apiEnv(uri, overrides = {}) {
     RATE_LIMIT_MAX: '100000',
     AUTH_RATE_LIMIT_MAX: '1000',
     INCLUDE_TEST_FIXTURES: 'false',
+    ENABLE_DEMO_DOCTORS: 'false',
   };
   delete env.STRIPE_API_BASE_URL;
   delete env.VERCEL;
@@ -537,6 +538,13 @@ async function main() {
   check('dev flag includes 50 curated fixtures', [visible.total, visible.totalPages, visible.items.length], [50, 6, 9]);
   const first = visible.items[0];
   check('public item strips fixture/internal fields', ['isTestFixture', 'fixtureSource', 'credentials', 'registrationNumber'].some((k) => k in first), false);
+  check('curated profiles are labelled as demo profiles', first.isDemoProfile, true);
+  const paymentConfigDev = await getJson('/api/payments/config');
+  check(
+    'public payment config reports demo mode and test Stripe mode',
+    [paymentConfigDev.status, paymentConfigDev.json?.data?.demoDoctorsEnabled, paymentConfigDev.json?.data?.liveMode],
+    [200, true, false],
+  );
 
   // Availability for five different fixture doctors.
   const fiveDoctors = seededDoctors.slice(0, 5);
@@ -580,7 +588,7 @@ async function main() {
   );
 
   const detail = await getJson(`/api/doctors/${curatedDoctorId}`);
-  check('direct profile visible with dev flag', [detail.status, detail.json?.data?.name], [200, curatedDoctorName]);
+  check('direct profile visible with dev flag', [detail.status, detail.json?.data?.name, detail.json?.data?.isDemoProfile], [200, curatedDoctorName, true]);
   check('uncurated e2e fixture remains hidden even with dev flag', (await getJson(`/api/doctors/${e2eDoctorId}`)).status, 404);
   const e2eSlots = await getJson(`/api/slots/doctor/${e2eDoctorId}`);
   check('uncurated e2e fixture slots remain hidden even with dev flag', [e2eSlots.status, e2eSlots.json?.data?.items?.length], [200, 0]);
@@ -643,11 +651,12 @@ async function main() {
     const doctor = fiveDoctors[i];
     const slots = availabilityByDoctor.get(doctor._id);
     const chosen = slots[i % slots.length];
-    bookedSlots.push({ doctor, chosen });
+    bookedSlots.push({ doctor, chosen, appointmentId: null });
 
     const booking = await patientA('POST', '/api/appointments', {
       body: { slotId: chosen._id, mode: chosen.mode, reason: 'Availability integration test' },
     });
+    bookedSlots[bookedSlots.length - 1].appointmentId = booking.json?.data?._id ?? null;
     check(`patient A books ${doctor.name} slot`, [booking.status, booking.json?.data?.slotId, booking.json?.data?.scheduledAt], [201, chosen._id, chosen.startAt]);
 
     const afterBooking = await getJson(`/api/slots/doctor/${doctor._id}`);
@@ -742,6 +751,78 @@ async function main() {
   check('seed rerun preserves existing BOOKED slot state', stillBooked?.status, 'BOOKED');
   await stopApi();
 
+  section('Live-payment demo safety and fictional-clinical-data guards');
+  await startApi(SCRATCH_URI, { NODE_ENV: 'development', INCLUDE_TEST_FIXTURES: 'true' });
+  // First verify demo doctor cannot create clinical notes/prescriptions for a demo appointment.
+  const demoDoctorUser = await db.collection('user').findOne({ _id: new ObjectId(fiveDoctors[0].userId) });
+  const demoDoctorClient = makeClient();
+  const demoDoctorSignIn = await demoDoctorClient('POST', '/api/auth/sign-in/email', {
+    body: { email: demoDoctorUser.email, password: 'DoctorFixture123' },
+  });
+  check('demo practitioner fixture login succeeds for guard test', demoDoctorSignIn.status, 200);
+  const demoAppointment = await db.collection('appointments').findOne({
+    slotId: bookedSlots[0].chosen._id,
+    status: 'PENDING',
+  });
+  await demoDoctorClient('PATCH', `/api/appointments/${demoAppointment._id}/status`, {
+    body: { status: 'CONFIRMED' },
+  });
+  const inProgress = await demoDoctorClient('PATCH', `/api/appointments/${demoAppointment._id}/status`, {
+    body: { status: 'IN_PROGRESS' },
+  });
+  check('demo appointment can move in progress for clinical guard test', inProgress.status, 200);
+  const demoNote = await demoDoctorClient('POST', '/api/records/consultation-note', {
+    body: {
+      appointmentId: demoAppointment._id,
+      diagnosis: 'Demo guard test diagnosis',
+      notes: 'This note must never be persisted for a demo practitioner profile.',
+    },
+  });
+  check('clinical note creation blocked for demo practitioner', [demoNote.status, demoNote.json?.success], [403, false]);
+  const demoRx = await demoDoctorClient('POST', '/api/records/prescriptions', {
+    body: {
+      appointmentId: demoAppointment._id,
+      items: [{ medicine: 'Demo Medicine', dosage: '1 tablet', duration: '1 day' }],
+    },
+  });
+  check('prescription creation blocked for demo practitioner', [demoRx.status, demoRx.json?.success], [403, false]);
+  check(
+    'no clinical records or prescriptions persisted for demo practitioner',
+    [
+      await db.collection('records').countDocuments({ appointmentId: demoAppointment._id }),
+      await db.collection('prescriptions').countDocuments({ appointmentId: demoAppointment._id }),
+    ],
+    [0, 0],
+  );
+  await stopApi();
+
+  await startApi(SCRATCH_URI, {
+    NODE_ENV: 'production',
+    ENABLE_DEMO_DOCTORS: 'true',
+    INCLUDE_TEST_FIXTURES: 'false',
+    STRIPE_SECRET_KEY: 'sk_live_placeholder_for_demo_guard_test',
+  });
+  const liveConfig = await getJson('/api/payments/config');
+  check(
+    'live Stripe configuration is detected',
+    [liveConfig.json?.data?.stripeEnabled, liveConfig.json?.data?.liveMode],
+    [true, true],
+  );
+  const blockedCheckout = await patientA('POST', '/api/payments/checkout', {
+    body: { appointmentId: bookedSlots[1].appointmentId },
+  });
+  check('demo appointment checkout blocked in live mode', [blockedCheckout.status, blockedCheckout.json?.success], [403, false]);
+
+  const doctorSix = seededDoctors[6];
+  const doctorSixSlots = (await getJson(`/api/slots/doctor/${doctorSix._id}`)).json?.data?.items ?? [];
+  const blockedBooking = await patientB('POST', '/api/appointments', {
+    body: { slotId: doctorSixSlots[0]._id },
+  });
+  check('demo doctor booking blocked in live mode', [blockedBooking.status, blockedBooking.json?.success], [403, false]);
+  const stillAvailable = await db.collection('slots').findOne({ _id: doctorSixSlots[0]._id });
+  check('blocked live-mode booking leaves slot AVAILABLE', stillAvailable?.status, 'AVAILABLE');
+  await stopApi();
+
   section('Production guards force fixtures hidden');
   await startApi(SCRATCH_URI, { NODE_ENV: 'production', INCLUDE_TEST_FIXTURES: 'true' });
   const prod = await search('limit=50&page=1');
@@ -758,6 +839,53 @@ async function main() {
   check('Vercel runtime ignores INCLUDE_TEST_FIXTURES', [vercel.total, vercel.items.length], [0, 0]);
   const vercelSlots = await getJson(`/api/slots/doctor/${curatedDoctorId}`);
   check('Vercel runtime hides fixture slots', [vercelSlots.status, vercelSlots.json?.data?.items?.length], [200, 0]);
+  await stopApi();
+
+  section('Explicit ENABLE_DEMO_DOCTORS production demo visibility');
+  await startApi(SCRATCH_URI, {
+    NODE_ENV: 'production',
+    ENABLE_DEMO_DOCTORS: 'true',
+    INCLUDE_TEST_FIXTURES: 'false',
+  });
+  const prodDemo = await search('limit=50&page=1');
+  check(
+    'production with ENABLE_DEMO_DOCTORS shows only 50 curated demo profiles',
+    [prodDemo.total, prodDemo.items.length, prodDemo.items.every((i) => i.isDemoProfile === true)],
+    [50, 50, true],
+  );
+  check(
+    'demo production search strips internal fixture fields',
+    ['isTestFixture', 'fixtureSource'].some((key) => key in prodDemo.items[0]),
+    false,
+  );
+  const prodDemoSlots = await getJson(`/api/slots/doctor/${curatedDoctorId}`);
+  check(
+    'production demo profile has upcoming availability',
+    prodDemoSlots.status === 200 && (prodDemoSlots.json?.data?.items?.length ?? 0) > 0,
+    true,
+  );
+  check('production E2E fixture stays hidden with demo enabled', (await getJson(`/api/doctors/${e2eDoctorId}`)).status, 404);
+  check(
+    'production E2E fixture slots stay hidden with demo enabled',
+    (await getJson(`/api/slots/doctor/${e2eDoctorId}`)).json?.data?.items?.length,
+    0,
+  );
+  const prodDemoDetail = await getJson(`/api/doctors/${curatedDoctorId}`);
+  check('production direct demo profile labelled', [prodDemoDetail.status, prodDemoDetail.json?.data?.isDemoProfile], [200, true]);
+  await stopApi();
+
+  await startApi(SCRATCH_URI, {
+    NODE_ENV: 'development',
+    VERCEL_ENV: 'production',
+    ENABLE_DEMO_DOCTORS: 'true',
+    INCLUDE_TEST_FIXTURES: 'false',
+  });
+  const vercelDemo = await search('limit=50&page=1');
+  check(
+    'Vercel runtime with explicit demo flag shows curated demo profiles only',
+    [vercelDemo.total, vercelDemo.items.every((i) => i.isDemoProfile === true), vercelDemo.items.some((i) => i._id === e2eDoctorId)],
+    [50, true, false],
+  );
   await stopApi();
 
   section('Real-profile collision is skipped without overwrite');

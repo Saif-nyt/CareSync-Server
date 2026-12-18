@@ -296,6 +296,7 @@ async function main() {
         firstDay: dayButtons[0]?.textContent?.replace(/\\s+/g, ' ').trim() ?? '',
         times: timeButtons,
         hasEmpty: document.body.innerText.includes('No availability right now'),
+        bodyText: document.body.innerText,
       };
     })()`);
 
@@ -311,7 +312,24 @@ async function main() {
       [true, true],
     );
     check(`${doctor.name} rendered times match Dhaka API times`, rendered.times, expectedTimes);
+    check(
+      `${doctor.name} page clearly labels demo profile`,
+      [
+        detail.json?.data?.isDemoProfile ? rendered.bodyText.includes("DEMO PROFILE") : true,
+        detail.json?.data?.isDemoProfile ? rendered.bodyText.includes("not a real practitioner") : true,
+      ],
+      [true, true],
+    );
   }
+
+  await cdp.navigate(`${WEB}/specialists`);
+  await cdp.waitFor('document.body.innerText.includes("DEMO PROFILE")');
+  const catalogueText = await cdp.evaluate('document.body.innerText');
+  check(
+    'specialists catalogue cards label demo profiles',
+    [catalogueText.includes("DEMO PROFILE"), catalogueText.includes("specialists available")],
+    [true, true],
+  );
 
   section('Signed-in patient selects slot and books through the UI');
   await cdp.navigate(`${WEB}/login`);
