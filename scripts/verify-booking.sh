@@ -48,6 +48,18 @@ B2=$(curl -s -o "$T/b2.json" -w '%{http_code}' -X POST $B/api/appointments -H "$
 check "duplicate booking rejected" 409 "$B2"
 echo "  duplicate body: $(cat "$T/b2.json")"
 
+echo "  -- admin retrieval --"
+ADMIN_FIRST=$(curl -s "$B/api/appointments?scope=all&limit=8" -b "$T/admin.jar" | python3 -c "
+import sys,json
+items=json.load(sys.stdin)['data']['items']
+print(items[0]['_id'] if items else '')")
+check "admin list surfaces newest booking first" "$APP" "$ADMIN_FIRST"
+ADMIN_DETAIL=$(curl -s -o "$T/admin-detail.json" -w '%{http_code}' "$B/api/appointments/$APP" -b "$T/admin.jar")
+check "admin can open booking detail" 200 "$ADMIN_DETAIL"
+check "admin detail matches booking id" "$APP" "$(python3 -c "import json;print(json.load(open('$T/admin-detail.json'))['data']['_id'])" 2>/dev/null || echo '')"
+check "unauthenticated appointment list rejected" 401 "$(curl -s -o /dev/null -w '%{http_code}' "$B/api/appointments?scope=all")"
+check "patient cannot access admin analytics" 403 "$(curl -s -o /dev/null -w '%{http_code}' "$B/api/analytics/platform" -b "$T/pat.jar")"
+
 echo "  -- 10 concurrent bookings on a fresh slot --"
 S2=$(curl -s -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
   -d "{\"date\":\"$D\",\"startTime\":\"11:00\",\"endTime\":\"11:30\",\"fee\":1800,\"mode\":\"ONLINE\"}")

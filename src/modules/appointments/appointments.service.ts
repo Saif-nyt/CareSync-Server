@@ -1,4 +1,4 @@
-import type { Filter } from 'mongodb';
+import type { Filter, Sort } from 'mongodb';
 
 import { env } from '../../config/index.js';
 import { COLLECTIONS, db } from '../../db/collections.js';
@@ -128,13 +128,16 @@ export async function listForDoctor(
 }
 
 export async function listAll(query: AppointmentListQuery): Promise<Paginated<AppointmentDocument>> {
-  return list({}, query);
+  // Admin oversight must surface the latest bookings first; ordering by
+  // scheduledAt descending would bury newly booked near-term appointments
+  // behind appointments scheduled months in the future.
+  return list({}, query, { newestFirst: true });
 }
 
 async function list(
   base: Filter<AppointmentDocument>,
   query: AppointmentListQuery,
-  options?: { closestFirst?: boolean },
+  options?: { closestFirst?: boolean; newestFirst?: boolean },
 ): Promise<Paginated<AppointmentDocument>> {
   const filter: Filter<AppointmentDocument> = { ...base };
 
@@ -150,12 +153,16 @@ async function list(
     ];
   }
 
-  const direction = options?.closestFirst ? 1 : -1;
+  const sort: Sort = options?.closestFirst
+    ? { scheduledAt: 1, _id: 1 }
+    : options?.newestFirst
+      ? { createdAt: -1, _id: 1 }
+      : { scheduledAt: -1, _id: 1 };
 
   const [items, total] = await Promise.all([
     collection()
       .find(filter)
-      .sort({ scheduledAt: direction })
+      .sort(sort)
       .skip(skipOf(query.page, query.limit))
       .limit(query.limit)
       .toArray(),
