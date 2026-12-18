@@ -54,6 +54,7 @@ import sys,json
 items=json.load(sys.stdin)['data']['items']
 print(items[0]['_id'] if items else '')")
 check "admin list surfaces newest booking first" "$APP" "$ADMIN_FIRST"
+check "admin appointments API is no-store" "no-store" "$(curl -s -D - -o /dev/null -b "$T/admin.jar" "$B/api/appointments?scope=all&limit=8" | tr -d '\r' | awk 'tolower($1)=="cache-control:"{print $2}')"
 ADMIN_DETAIL=$(curl -s -o "$T/admin-detail.json" -w '%{http_code}' "$B/api/appointments/$APP" -b "$T/admin.jar")
 check "admin can open booking detail" 200 "$ADMIN_DETAIL"
 check "admin detail matches booking id" "$APP" "$(python3 -c "import json;print(json.load(open('$T/admin-detail.json'))['data']['_id'])" 2>/dev/null || echo '')"

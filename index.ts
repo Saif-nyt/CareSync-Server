@@ -87,6 +87,16 @@ export function createApp(): Express {
   // Cross-origin access for the Next.js frontend, with cookies.
   app.use(cors(createCorsOptions()));
 
+  // Authenticated and patient-specific API payloads must never be stored in a
+  // browser, proxy or CDN cache. Explicitly disable caching for every /api
+  // response (webhook/auth/payments/admin included).
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
+
   // HTTP access logs (disabled while running tests).
   app.use(
     morgan(env.isProduction ? 'combined' : 'dev', {
