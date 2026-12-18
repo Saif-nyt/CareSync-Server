@@ -1,0 +1,543 @@
+#!/usr/bin/env node
+/**
+ * CareSync doctor fixture import & development-only visibility verification.
+ *
+ * Runs against isolated throwaway local MongoDB databases (dropped in finally)
+ * and never the development or production database. Covers:
+ *   - dataset validity (50 records, 6 real department mappings)
+ *   - real Better Auth user creation + valid OPERATOR/DOCTOR links
+ *   - idempotent re-runs (no duplicate users or profiles)
+ *   - preservation of existing appointments/reviews/records/payments/slots
+ *   - skip-without-overwrite when a real doctor profile collides
+ *   - hidden fixtures by default, hidden in production/Vercel even if flag set
+ *   - dev-only INCLUDE_TEST_FIXTURES=true visibility for curated fixtures only
+ *   - search, department, fee, sort, pagination and detail checks
+ */
+
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import dotenv from 'dotenv';
+import { MongoClient, ObjectId } from 'mongodb';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const parsedEnv = dotenv.config({ path: path.join(root, '.env'), quiet: true }).parsed ?? {};
+const dataset = JSON.parse(
+  fs.readFileSync(path.join(root, 'scripts', 'data', 'sample-doctors.json'), 'utf8'),
+);
+
+const PORT = 5113;
+const BASE = `http://127.0.0.1:${PORT}`;
+const ORIGIN = 'http://localhost:3000';
+const STAMP = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const SCRATCH_DB = `caresync_fixture_test_${STAMP}`;
+const COLLISION_DB = `caresync_fixture_collision_${STAMP}`;
+const CURATED_SOURCE = 'doctors-json-seed';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function scratchUri(baseUri, dbName) {
+  const url = new URL(baseUri);
+  if (
+    !['localhost', '127.0.0.1', '::1'].includes(url.hostname) &&
+    process.env.ALLOW_NON_LOCAL_DOCTOR_TESTS !== '1'
+  ) {
+    throw new Error('Refusing to run fixture verification against a non-local MongoDB host.');
+  }
+  url.pathname = `/${dbName}`;
+  return url.toString();
+}
+
+if (!parsedEnv.MONGODB_URI) throw new Error('MONGODB_URI is required in backend .env');
+const SCRATCH_URI = scratchUri(parsedEnv.MONGODB_URI, SCRATCH_DB);
+const COLLISION_URI = scratchUri(parsedEnv.MONGODB_URI, COLLISION_DB);
+
+let passed = 0;
+let failed = 0;
+function check(name, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (ok) {
+    passed += 1;
+    console.log(`  PASS  ${name}`);
+  } else {
+    failed += 1;
+    console.log(`  FAIL  ${name} — expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+}
+function section(title) {
+  console.log(`\n=== ${title} ===`);
+}
+
+const logs = [];
+let api;
+
+function apiEnv(uri, overrides = {}) {
+  const env = {
+    ...process.env,
+    ...parsedEnv,
+    NODE_ENV: 'development',
+    PORT: String(PORT),
+    BETTER_AUTH_URL: BASE,
+    FRONTEND_URL: ORIGIN,
+    MONGODB_URI: uri,
+    ADMIN_EMAIL: `admin.${STAMP}@example.com`,
+    ADMIN_PASSWORD: 'AdminPass123',
+    RATE_LIMIT_MAX: '100000',
+    AUTH_RATE_LIMIT_MAX: '1000',
+    INCLUDE_TEST_FIXTURES: 'false',
+  };
+  delete env.STRIPE_API_BASE_URL;
+  delete env.VERCEL;
+  delete env.VERCEL_ENV;
+  return { ...env, ...overrides };
+}
+
+async function startApi(uri = SCRATCH_URI, overrides = {}) {
+  logs.length = 0;
+  api = spawn(path.join(root, 'node_modules', '.bin', 'tsx'), ['index.ts'], {
+    cwd: root,
+    env: apiEnv(uri, overrides),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  api.stdout.on('data', (chunk) => logs.push(chunk.toString()));
+  api.stderr.on('data', (chunk) => logs.push(chunk.toString()));
+
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    if (api.exitCode !== null) break;
+    try {
+      if ((await fetch(`${BASE}/api/health`)).ok) return;
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error(`Test API did not start.\n${logs.join('').slice(-2500)}`);
+}
+
+async function stopApi() {
+  const child = api;
+  api = undefined;
+  if (!child || child.exitCode !== null) return;
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (child.exitCode === null) child.kill('SIGKILL');
+      resolve();
+    }, 4000);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.kill('SIGTERM');
+  });
+}
+
+async function getJson(pathname) {
+  const res = await fetch(`${BASE}${pathname}`);
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {}
+  return { status: res.status, json, text };
+}
+
+async function search(query = '') {
+  const res = await getJson(`/api/doctors/search${query ? `?${query}` : ''}`);
+  if (res.status !== 200) throw new Error(`Search failed: ${res.status} ${res.text}`);
+  return res.json.data;
+}
+
+function runSeed(uri) {
+  const result = spawnSync(
+    path.join(root, 'node_modules', '.bin', 'tsx'),
+    ['scripts/seed-doctors.ts', '--apply'],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        ...parsedEnv,
+        NODE_ENV: 'development',
+        MONGODB_URI: uri,
+        INCLUDE_TEST_FIXTURES: 'false',
+        SEED_DOCTOR_PASSWORD: 'DoctorFixture123',
+      },
+      encoding: 'utf8',
+      timeout: 120_000,
+    },
+  );
+  return result;
+}
+
+function completeProfileFilter() {
+  return (d) =>
+    Boolean(d.headline) &&
+    Boolean(d.departmentId) &&
+    Boolean(d.departmentSlug) &&
+    Boolean(d.specialty) &&
+    Boolean(d.registrationNumber) &&
+    Boolean(d.bio) &&
+    d.bio.length >= 20 &&
+    Boolean(d.city) &&
+    Boolean(d.area) &&
+    Array.isArray(d.qualifications) &&
+    d.qualifications.length > 0 &&
+    Array.isArray(d.modes) &&
+    d.modes.length > 0 &&
+    Array.isArray(d.languages) &&
+    d.languages.length > 0 &&
+    typeof d.consultationFee === 'number' &&
+    d.consultationFee >= 0 &&
+    typeof d.experienceYears === 'number' &&
+    d.experienceYears >= 0;
+}
+
+const dbClient = new MongoClient(SCRATCH_URI);
+let curatedDoctorId;
+let curatedDoctorName;
+
+async function main() {
+  await dbClient.connect();
+  const db = dbClient.db(SCRATCH_DB);
+
+  section('Setup: seed departments/indexes and sentinel relations');
+  await startApi(SCRATCH_URI, { INCLUDE_TEST_FIXTURES: 'false' });
+  await stopApi();
+  check('departments seeded', await db.collection('departments').countDocuments(), 6);
+
+  const sentinelIds = {};
+  for (const name of ['appointments', 'reviews', 'records', 'payments', 'slots']) {
+    const id = `${name}-sentinel-${STAMP}`;
+    sentinelIds[name] = id;
+    await db.collection(name).insertOne({
+      _id: id,
+      note: 'pre-existing production-like relation sentinel',
+      createdAt: new Date(),
+    });
+  }
+  const relationCountsBefore = Object.fromEntries(
+    await Promise.all(
+      Object.keys(sentinelIds).map(async (name) => [
+        name,
+        await db.collection(name).countDocuments(),
+      ]),
+    ),
+  );
+
+  // A pre-existing real doctor profile/account must never be overwritten.
+  const realUserId = new ObjectId();
+  await db.collection('user').insertOne({
+    _id: realUserId,
+    name: 'Dr Real Existing',
+    email: `real.existing.${STAMP}@example.com`,
+    emailVerified: true,
+    role: 'OPERATOR',
+    providerType: 'DOCTOR',
+    verificationStatus: 'PENDING',
+    status: 'ACTIVE',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const dept = await db.collection('departments').findOne({ slug: 'cardiology' });
+  const realDoctorId = `real-doctor-${STAMP}`;
+  await db.collection('doctors').insertOne({
+    _id: realDoctorId,
+    userId: realUserId.toString(),
+    name: 'Dr Real Existing',
+    headline: 'Real Existing Cardiologist',
+    departmentId: dept._id,
+    departmentSlug: dept.slug,
+    specialty: 'Cardiology',
+    qualifications: ['MBBS'],
+    registrationNumber: `BMDC-REAL-${STAMP}`,
+    experienceYears: 12,
+    consultationFee: 3000,
+    bio: 'Pre-existing real doctor profile that the fixture importer must not touch.',
+    city: 'Dhaka',
+    area: 'Gulshan',
+    clinicId: null,
+    clinicName: null,
+    modes: ['ONLINE'],
+    languages: ['Bangla', 'English'],
+    imageUrl: null,
+    verificationStatus: 'PENDING',
+    verificationNotes: null,
+    credentials: [],
+    accountStatus: 'ACTIVE',
+    isTestFixture: false,
+    fixtureSource: null,
+    ratingAvg: 0,
+    ratingCount: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const realBefore = await db.collection('doctors').findOne({ _id: realDoctorId });
+
+  section('Import 50 sample doctors (run 1, apply)');
+  check('dataset has 50 records', dataset.length, 50);
+  const run1 = runSeed(SCRATCH_URI);
+  check('seed run 1 exits 0', run1.status, 0);
+  const afterRun1 = {
+    users: await db.collection('user').countDocuments(),
+    doctors: await db.collection('doctors').countDocuments(),
+  };
+  const seededDoctors = await db
+    .collection('doctors')
+    .find({ registrationNumber: { $regex: /^BMDC-TEST-\d+$/ } })
+    .toArray();
+  check('50 fixture doctor profiles created', seededDoctors.length, 50);
+
+  section('Valid relationships and visibility prerequisites');
+  const departments = await db.collection('departments').find({}).toArray();
+  const deptById = new Map(departments.map((d) => [d._id, d]));
+  const linkedUserOids = seededDoctors
+    .map((d) => (ObjectId.isValid(String(d.userId)) ? new ObjectId(String(d.userId)) : null))
+    .filter(Boolean);
+  const linkedUsers = await db.collection('user').find({ _id: { $in: linkedUserOids } }).toArray();
+  const usersById = new Map(linkedUsers.map((u) => [String(u._id), u]));
+  const validUserRefs = seededDoctors.filter((d) => usersById.has(String(d.userId))).length;
+  const validOperatorDoctor = seededDoctors.filter((d) => {
+    const u = usersById.get(String(d.userId));
+    return (
+      u &&
+      u.role === 'OPERATOR' &&
+      u.providerType === 'DOCTOR' &&
+      u.status === 'ACTIVE' &&
+      u.verificationStatus === 'VERIFIED'
+    );
+  }).length;
+  const validDeptRefs = seededDoctors.filter(
+    (d) => deptById.get(d.departmentId)?.slug === d.departmentSlug,
+  ).length;
+  const distinctUserIds = new Set(seededDoctors.map((d) => String(d.userId))).size;
+  const distinctRegs = new Set(seededDoctors.map((d) => d.registrationNumber)).size;
+  const fixtureMarked = seededDoctors.filter(
+    (d) => d.isTestFixture === true && d.fixtureSource === CURATED_SOURCE,
+  ).length;
+  const verifiedActive = seededDoctors.filter(
+    (d) => d.verificationStatus === 'VERIFIED' && d.accountStatus === 'ACTIVE',
+  ).length;
+  const complete = seededDoctors.filter(completeProfileFilter()).length;
+  const distinctDeptSlugs = new Set(seededDoctors.map((d) => d.departmentSlug));
+  const distinctDeptIds = new Set(seededDoctors.map((d) => d.departmentId));
+
+  check('all 50 profiles reference real Better Auth users', validUserRefs, 50);
+  check('all 50 linked users are VERIFIED ACTIVE OPERATOR/DOCTOR', validOperatorDoctor, 50);
+  check('all 50 department references match real records', validDeptRefs, 50);
+  check('six real departments used (no placeholders)', [distinctDeptSlugs.size, distinctDeptIds.size], [6, 6]);
+  check('no placeholder department id present', seededDoctors.some((d) => String(d.departmentId).startsWith('REPLACE_WITH')), false);
+  check('all userIds unique', distinctUserIds, 50);
+  check('all registration numbers unique', distinctRegs, 50);
+  check('all 50 marked isTestFixture + curated source', fixtureMarked, 50);
+  check('all 50 VERIFIED + ACTIVE', verifiedActive, 50);
+  check('all 50 complete for public visibility rules', complete, 50);
+
+  section('Existing data preserved and real profiles untouched');
+  const allRelationsAfter1 = Object.fromEntries(
+    await Promise.all(
+      Object.keys(sentinelIds).map(async (name) => [
+        name,
+        await db.collection(name).countDocuments(),
+      ]),
+    ),
+  );
+  check('relation counts preserved after run 1', allRelationsAfter1, relationCountsBefore);
+  for (const [name, id] of Object.entries(sentinelIds)) {
+    check(`sentinel ${name} still present`, Boolean(await db.collection(name).findOne({ _id: id })), true);
+  }
+  const realAfter1 = await db.collection('doctors').findOne({ _id: realDoctorId });
+  check('existing real doctor profile unchanged', [realAfter1.name, realAfter1.isTestFixture, realAfter1.bio], [realBefore.name, false, realBefore.bio]);
+  const realUser1 = await db.collection('user').findOne({ _id: realUserId });
+  check('existing real user unchanged', [realUser1.name, realUser1.email], ['Dr Real Existing', `real.existing.${STAMP}@example.com`]);
+
+  section('Idempotent second import run');
+  const run2 = runSeed(SCRATCH_URI);
+  check('seed run 2 exits 0', run2.status, 0);
+  const afterRun2 = {
+    users: await db.collection('user').countDocuments(),
+    doctors: await db.collection('doctors').countDocuments(),
+  };
+  check('second run creates no duplicate users or profiles', afterRun2, afterRun1);
+  check('exactly 50 BMDC-TEST fixture profiles remain', await db.collection('doctors').countDocuments({ registrationNumber: { $regex: /^BMDC-TEST-\d+$/ } }), 50);
+  check('relation counts preserved after run 2', Object.fromEntries(
+    await Promise.all(Object.keys(sentinelIds).map(async (name) => [name, await db.collection(name).countDocuments()])),
+  ), relationCountsBefore);
+
+  section('Hidden by default in development when flag is off');
+  await startApi(SCRATCH_URI, { NODE_ENV: 'development', INCLUDE_TEST_FIXTURES: 'false' });
+  const hidden = await search('limit=9&page=1');
+  check('default catalogue excludes fixture profiles (total 0)', [hidden.total, hidden.items.length], [0, 0]);
+  curatedDoctorId = seededDoctors[0]._id;
+  curatedDoctorName = seededDoctors[0].name;
+  check('direct profile hides fixture when flag off', (await getJson(`/api/doctors/${curatedDoctorId}`)).status, 404);
+  await stopApi();
+
+  section('Development-only fixture visibility enabled');
+  await startApi(SCRATCH_URI, { NODE_ENV: 'development', INCLUDE_TEST_FIXTURES: 'true' });
+
+  // Uncurated E2E fixture with its own valid user must stay hidden even when enabled.
+  const e2eUserId = new ObjectId();
+  await db.collection('user').insertOne({
+    _id: e2eUserId,
+    name: 'Dr E2E Hidden',
+    email: `e2e.hidden.${STAMP}@caresync.test`,
+    emailVerified: true,
+    role: 'OPERATOR',
+    providerType: 'DOCTOR',
+    verificationStatus: 'VERIFIED',
+    status: 'ACTIVE',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const e2eDoctorId = `e2e-hidden-${STAMP}`;
+  await db.collection('doctors').insertOne({
+    ...seededDoctors[0],
+    _id: e2eDoctorId,
+    userId: e2eUserId.toString(),
+    name: 'Dr E2E Hidden',
+    registrationNumber: `BMDC-E2E-HIDDEN-${STAMP}`,
+    isTestFixture: true,
+    fixtureSource: 'e2e-automation',
+  });
+
+  const visible = await search('limit=9&page=1');
+  check('dev flag includes 50 curated fixtures', [visible.total, visible.totalPages, visible.items.length], [50, 6, 9]);
+  const first = visible.items[0];
+  check('public item strips fixture/internal fields', ['isTestFixture', 'fixtureSource', 'credentials', 'registrationNumber'].some((k) => k in first), false);
+
+  const detail = await getJson(`/api/doctors/${curatedDoctorId}`);
+  check('direct profile visible with dev flag', [detail.status, detail.json?.data?.name], [200, curatedDoctorName]);
+  check('uncurated e2e fixture remains hidden even with dev flag', (await getJson(`/api/doctors/${e2eDoctorId}`)).status, 404);
+  const afterE2E = await search('limit=50&page=1');
+  check('uncurated e2e fixture not counted in total', [afterE2E.total, afterE2E.items.some((i) => i._id === e2eDoctorId)], [50, false]);
+
+  const ahsan = await search('q=Ahsan&limit=50');
+  check('search filters fixture catalogue', [ahsan.total, ahsan.items.every((i) => /ahsan/i.test(i.name))], [1, true]);
+
+  const cardiologyExpected = dataset.filter((d) => d.departmentSlug === 'cardiology').length;
+  const cardiology = await search('department=cardiology&limit=50');
+  check('department filter works', [cardiology.total, cardiology.items.every((i) => i.departmentSlug === 'cardiology')], [cardiologyExpected, true]);
+
+  const feeExpected = dataset.filter((d) => d.consultationFee >= 1500 && d.consultationFee <= 2000).length;
+  const feeRange = await search('minFee=1500&maxFee=2000&limit=50');
+  check('fee range filter works', [feeRange.total, feeRange.items.every((i) => i.consultationFee >= 1500 && i.consultationFee <= 2000)], [feeExpected, true]);
+
+  const asc = await search('sort=fee_asc&limit=50&page=1');
+  const ascFees = asc.items.map((i) => i.consultationFee);
+  check('fee_asc sorting works', ascFees.every((f, i) => i === 0 || ascFees[i - 1] <= f), true);
+  const desc = await search('sort=fee_desc&limit=50&page=1');
+  const descFees = desc.items.map((i) => i.consultationFee);
+  check('fee_desc sorting works', descFees.every((f, i) => i === 0 || descFees[i - 1] >= f), true);
+
+  const pageSize = 7;
+  const totalPages = Math.ceil(50 / pageSize);
+  const seen = new Set();
+  let pageTotalsOk = true;
+  for (let page = 1; page <= totalPages; page += 1) {
+    const data = await search(`sort=rating_desc&limit=${pageSize}&page=${page}`);
+    if (data.total !== 50 || data.totalPages !== totalPages || data.page !== page) pageTotalsOk = false;
+    for (const item of data.items) seen.add(item._id);
+  }
+  check('pagination metadata accurate across all pages', pageTotalsOk, true);
+  check('pagination covers all 50 fixtures once', [seen.size, [...seen].includes(e2eDoctorId)], [50, false]);
+  await stopApi();
+
+  section('Production guards force fixtures hidden');
+  await startApi(SCRATCH_URI, { NODE_ENV: 'production', INCLUDE_TEST_FIXTURES: 'true' });
+  const prod = await search('limit=50&page=1');
+  check('production NODE_ENV ignores INCLUDE_TEST_FIXTURES', [prod.total, prod.items.length], [0, 0]);
+  check('production direct profile hides fixture', (await getJson(`/api/doctors/${curatedDoctorId}`)).status, 404);
+  await stopApi();
+
+  await startApi(SCRATCH_URI, { NODE_ENV: 'development', VERCEL_ENV: 'production', INCLUDE_TEST_FIXTURES: 'true' });
+  const vercel = await search('limit=50&page=1');
+  check('Vercel runtime ignores INCLUDE_TEST_FIXTURES', [vercel.total, vercel.items.length], [0, 0]);
+  await stopApi();
+
+  section('Real-profile collision is skipped without overwrite');
+  const collisionClient = new MongoClient(COLLISION_URI);
+  await collisionClient.connect();
+  const collisionDb = collisionClient.db(COLLISION_DB);
+  // Copy the six real department records, then create a real doctor whose
+  // registration number collides with dataset record #1.
+  const collisionDepts = await db.collection('departments').find({}).toArray();
+  if (collisionDepts.length > 0) await collisionDb.collection('departments').insertMany(collisionDepts);
+  const collisionReg = dataset[0].registrationNumber;
+  const collisionRealUser = new ObjectId();
+  await collisionDb.collection('user').insertOne({
+    _id: collisionRealUser,
+    name: 'Dr Real Collision',
+    email: `real.collision.${STAMP}@example.com`,
+    emailVerified: true,
+    role: 'OPERATOR',
+    providerType: 'DOCTOR',
+    verificationStatus: 'VERIFIED',
+    status: 'ACTIVE',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const collisionDoctorId = `real-collision-${STAMP}`;
+  const collisionDept = collisionDepts.find((d) => d.slug === dataset[0].departmentSlug);
+  await collisionDb.collection('doctors').insertOne({
+    _id: collisionDoctorId,
+    userId: collisionRealUser.toString(),
+    name: 'Dr Real Collision',
+    headline: dataset[0].headline,
+    departmentId: collisionDept._id,
+    departmentSlug: collisionDept.slug,
+    specialty: dataset[0].specialty,
+    qualifications: dataset[0].qualifications,
+    registrationNumber: collisionReg,
+    experienceYears: dataset[0].experienceYears,
+    consultationFee: dataset[0].consultationFee,
+    bio: dataset[0].bio,
+    city: dataset[0].city,
+    area: dataset[0].area,
+    clinicId: null,
+    clinicName: null,
+    modes: dataset[0].modes,
+    languages: dataset[0].languages,
+    imageUrl: null,
+    verificationStatus: 'VERIFIED',
+    verificationNotes: null,
+    credentials: [],
+    accountStatus: 'ACTIVE',
+    isTestFixture: false,
+    fixtureSource: null,
+    ratingAvg: 0,
+    ratingCount: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const collisionBefore = await collisionDb.collection('doctors').findOne({ _id: collisionDoctorId });
+  const collisionRun = runSeed(COLLISION_URI);
+  check('collision run reports skipped record (non-zero exit)', collisionRun.status !== 0, true);
+  const collisionAfter = await collisionDb.collection('doctors').findOne({ _id: collisionDoctorId });
+  check('real colliding profile untouched', [collisionAfter.name, collisionAfter.isTestFixture, collisionAfter.bio], [collisionBefore.name, false, collisionBefore.bio]);
+  check('no fixture emitted for colliding registration', await collisionDb.collection('doctors').countDocuments({ registrationNumber: collisionReg }), 1);
+  check('remaining 49 dataset fixtures created', await collisionDb.collection('doctors').countDocuments({ registrationNumber: { $regex: /^BMDC-TEST-\d+$/ }, isTestFixture: true }), 49);
+  await collisionClient.close();
+
+  console.log('\n================================');
+  console.log(` PASSED: ${passed}    FAILED: ${failed}`);
+  console.log('================================');
+  if (failed > 0) {
+    console.log(logs.join('').slice(-3000));
+    process.exitCode = 1;
+  }
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error('VERIFY DOCTOR FIXTURES ERROR:', error);
+  console.error(logs.join('').slice(-3000));
+  process.exitCode = 1;
+} finally {
+  await stopApi();
+  const admin = new MongoClient(scratchUri(parsedEnv.MONGODB_URI, 'test'));
+  await admin.connect().catch(() => undefined);
+  await admin.db(SCRATCH_DB).dropDatabase().catch(() => undefined);
+  await admin.db(COLLISION_DB).dropDatabase().catch(() => undefined);
+  await admin.close().catch(() => undefined);
+  await dbClient.close().catch(() => undefined);
+}

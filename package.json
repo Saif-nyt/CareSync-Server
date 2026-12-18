@@ -15,6 +15,8 @@
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify:payments": "node scripts/verify-payments.mjs",
+    "seed:doctors": "tsx scripts/seed-doctors.ts",
+    "verify:doctor-fixtures": "node scripts/verify-doctor-fixtures.mjs",
     "verify:doctors": "node scripts/verify-doctors.mjs"
   },
   "keywords": [

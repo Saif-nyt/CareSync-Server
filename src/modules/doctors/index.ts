@@ -1,5 +1,6 @@
 export { doctorRoutes } from './doctors.routes.js';
 export {
+  CURATED_FIXTURE_SOURCE,
   getDoctorById,
   getDoctorByUserId,
   getFeaturedDoctors,

@@ -202,7 +202,26 @@ Startup connects to MongoDB, ensures indexes, seeds departments and (when config
 administrator account. On first run against an empty database, the six departments are seeded
 automatically.
 
-### 4. Verification scripts
+### 4. Development sample doctor catalogue
+
+`scripts/data/sample-doctors.json` contains 50 synthetic doctor profiles for local development
+and UI testing. The importer resolves the real department records, creates Better Auth
+`OPERATOR`/`DOCTOR` accounts, and marks every profile with `isTestFixture: true` plus
+`fixtureSource: "doctors-json-seed"`. It is idempotent and never overwrites real profiles or
+existing appointment/review/record/payment data.
+
+```bash
+npm run seed:doctors                 # dry-run against the local DB
+npm run seed:doctors -- --apply      # import/idempotent repair in local development
+```
+
+Curated fixtures are hidden by default. To view them in the local specialist catalogue, set
+`INCLUDE_TEST_FIXTURES=true` in your untracked `.env` and restart the API (it is also enabled in
+this workspace). The flag only admits `fixtureSource: "doctors-json-seed"` fixtures and is always
+forced off when `NODE_ENV=production` or when running on Vercel. E2E automation fixtures remain
+hidden in every environment.
+
+### 5. Verification scripts
 
 With MongoDB and the API running:
 
@@ -210,6 +229,8 @@ With MongoDB and the API running:
 bash scripts/verify-api.sh          # end-to-end API checks (106 assertions)
 bash scripts/verify-booking.sh      # booking pipeline + collision checks (12 assertions)
 npm run verify:payments             # Stripe payment lifecycle checks (142 assertions)
+npm run verify:doctors              # isolated catalogue integrity checks (71 assertions)
+npm run verify:doctor-fixtures      # isolated fixture import/visibility checks (47 assertions)
 ```
 
 The shell scripts exercise real Better Auth cookie-jar sessions and create temporary test accounts,
@@ -222,7 +243,7 @@ webhook signatures, duplicate deliveries, duplicate/concurrent checkout attempts
 ownership checks, manipulated amounts, webhook amount mismatch, appointment cancellation
 consistency, automatic refunds, refund webhooks, analytics, transaction audit and JWT access.
 
-### 5. Stripe sandbox setup
+### 6. Stripe sandbox setup
 
 1. Add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` to `.env` (values only in your local env,
    never committed). Keep `PAYMENT_CURRENCY=usd` (or another Stripe-supported currency) and set
@@ -240,7 +261,7 @@ consistency, automatic refunds, refund webhooks, analytics, transaction audit an
 4. Use Stripe test cards (`4242 4242 4242 4242` succeeds; `4000 0000 0000 9995` is declined) or
    `stripe trigger`. Payments are recorded as paid only after the signed webhook is processed.
 
-### 5. Run the frontend
+### 7. Run the frontend
 
 The Next.js client lives in the sibling `frontend/caresync` repository. It expects
 `NEXT_PUBLIC_AUTH_URL=http://localhost:5001` and runs at `http://localhost:3000`. Use

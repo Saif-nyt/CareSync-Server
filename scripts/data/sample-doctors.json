@@ -1,0 +1,1652 @@
+[
+  {
+    "name": "Dr Ahsan Rahman",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000001",
+    "experienceYears": 5,
+    "consultationFee": 1800,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Banani",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-01-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 1,
+    "joinedAt": "2026-12-01T07:00:33.192Z"
+  },
+  {
+    "name": "Dr Nusrat Akter",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000002",
+    "experienceYears": 12,
+    "consultationFee": 1500,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Uttara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-02-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 12,
+    "joinedAt": "2026-12-02T07:07:33.192Z"
+  },
+  {
+    "name": "Dr Mahmudul Hossain",
+    "headline": "Consultant Neurologist",
+    "departmentSlug": "neurology",
+    "specialty": "Neurology",
+    "qualifications": [
+      "MBBS",
+      "MD (Neurology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000003",
+    "experienceYears": 19,
+    "consultationFee": 2200,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Bashundhara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-03-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.7,
+    "ratingCount": 23,
+    "joinedAt": "2026-12-03T07:14:33.192Z"
+  },
+  {
+    "name": "Dr Farzana Sarker",
+    "headline": "Consultant Pediatrician",
+    "departmentSlug": "pediatrics",
+    "specialty": "Pediatrics",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Pediatrics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000004",
+    "experienceYears": 10,
+    "consultationFee": 1200,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Baily Road",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-04-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.8,
+    "ratingCount": 34,
+    "joinedAt": "2026-12-04T07:21:33.192Z"
+  },
+  {
+    "name": "Dr Tanvir Hasan",
+    "headline": "Consultant Orthopedic Surgeon",
+    "departmentSlug": "orthopedics",
+    "specialty": "Orthopedics",
+    "qualifications": [
+      "MBBS",
+      "MS (Orthopedics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000005",
+    "experienceYears": 17,
+    "consultationFee": 1600,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Gulshan",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-05-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.9,
+    "ratingCount": 5,
+    "joinedAt": "2026-12-05T07:28:33.192Z"
+  },
+  {
+    "name": "Dr Sadia Islam",
+    "headline": "Medicine Specialist",
+    "departmentSlug": "general-medicine",
+    "specialty": "General Medicine",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Medicine)"
+    ],
+    "registrationNumber": "BMDC-TEST-000006",
+    "experienceYears": 8,
+    "consultationFee": 1000,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Mohammadpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-06-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 5,
+    "ratingCount": 16,
+    "joinedAt": "2026-12-06T07:35:33.192Z"
+  },
+  {
+    "name": "Dr Arif Karim",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000007",
+    "experienceYears": 15,
+    "consultationFee": 1900,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Lalmatia",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-07-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 27,
+    "joinedAt": "2026-12-07T07:42:33.192Z"
+  },
+  {
+    "name": "Dr Samira Jahan",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000008",
+    "experienceYears": 6,
+    "consultationFee": 1600,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Dhanmondi",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-08-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 38,
+    "joinedAt": "2026-12-08T07:49:33.192Z"
+  },
+  {
+    "name": "Dr Rafiq Ahmed",
+    "headline": "Consultant Neurologist",
+    "departmentSlug": "neurology",
+    "specialty": "Neurology",
+    "qualifications": [
+      "MBBS",
+      "MD (Neurology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000009",
+    "experienceYears": 13,
+    "consultationFee": 2300,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Mirpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-09-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.7,
+    "ratingCount": 9,
+    "joinedAt": "2026-12-09T07:56:33.192Z"
+  },
+  {
+    "name": "Dr Maliha Chowdhury",
+    "headline": "Consultant Pediatrician",
+    "departmentSlug": "pediatrics",
+    "specialty": "Pediatrics",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Pediatrics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000010",
+    "experienceYears": 20,
+    "consultationFee": 1300,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Shyamoli",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-10-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.8,
+    "ratingCount": 20,
+    "joinedAt": "2026-12-10T07:03:33.192Z"
+  },
+  {
+    "name": "Dr Imran Rahman",
+    "headline": "Consultant Orthopedic Surgeon",
+    "departmentSlug": "orthopedics",
+    "specialty": "Orthopedics",
+    "qualifications": [
+      "MBBS",
+      "MS (Orthopedics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000011",
+    "experienceYears": 11,
+    "consultationFee": 1700,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Banani",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-11-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.9,
+    "ratingCount": 31,
+    "joinedAt": "2026-12-11T07:10:33.192Z"
+  },
+  {
+    "name": "Dr Tania Akter",
+    "headline": "Medicine Specialist",
+    "departmentSlug": "general-medicine",
+    "specialty": "General Medicine",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Medicine)"
+    ],
+    "registrationNumber": "BMDC-TEST-000012",
+    "experienceYears": 18,
+    "consultationFee": 1100,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Uttara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-12-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 5,
+    "ratingCount": 2,
+    "joinedAt": "2026-12-12T07:17:33.192Z"
+  },
+  {
+    "name": "Dr Shahriar Hossain",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000013",
+    "experienceYears": 9,
+    "consultationFee": 2000,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Bashundhara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-13-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 13,
+    "joinedAt": "2026-12-13T07:24:33.192Z"
+  },
+  {
+    "name": "Dr Sumaiya Sarker",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000014",
+    "experienceYears": 16,
+    "consultationFee": 1700,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Baily Road",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-14-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 24,
+    "joinedAt": "2026-12-14T07:31:33.192Z"
+  },
+  {
+    "name": "Dr Fahim Hasan",
+    "headline": "Consultant Neurologist",
+    "departmentSlug": "neurology",
+    "specialty": "Neurology",
+    "qualifications": [
+      "MBBS",
+      "MD (Neurology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000015",
+    "experienceYears": 7,
+    "consultationFee": 2400,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Gulshan",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-15-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.7,
+    "ratingCount": 35,
+    "joinedAt": "2026-12-15T07:38:33.192Z"
+  },
+  {
+    "name": "Dr Nabila Islam",
+    "headline": "Consultant Pediatrician",
+    "departmentSlug": "pediatrics",
+    "specialty": "Pediatrics",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Pediatrics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000016",
+    "experienceYears": 14,
+    "consultationFee": 1400,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Mohammadpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-16-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.8,
+    "ratingCount": 6,
+    "joinedAt": "2026-12-16T07:45:33.192Z"
+  },
+  {
+    "name": "Dr Sabbir Karim",
+    "headline": "Consultant Orthopedic Surgeon",
+    "departmentSlug": "orthopedics",
+    "specialty": "Orthopedics",
+    "qualifications": [
+      "MBBS",
+      "MS (Orthopedics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000017",
+    "experienceYears": 5,
+    "consultationFee": 1800,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Lalmatia",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-17-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.9,
+    "ratingCount": 17,
+    "joinedAt": "2026-12-17T07:52:33.192Z"
+  },
+  {
+    "name": "Dr Mehjabin Jahan",
+    "headline": "Medicine Specialist",
+    "departmentSlug": "general-medicine",
+    "specialty": "General Medicine",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Medicine)"
+    ],
+    "registrationNumber": "BMDC-TEST-000018",
+    "experienceYears": 12,
+    "consultationFee": 1200,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Dhanmondi",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-18-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 5,
+    "ratingCount": 28,
+    "joinedAt": "2026-12-01T07:59:33.192Z"
+  },
+  {
+    "name": "Dr Rakib Ahmed",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000019",
+    "experienceYears": 19,
+    "consultationFee": 2100,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Mirpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-19-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 39,
+    "joinedAt": "2026-12-02T07:06:33.192Z"
+  },
+  {
+    "name": "Dr Tasnim Chowdhury",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000020",
+    "experienceYears": 10,
+    "consultationFee": 1800,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Shyamoli",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-20-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 10,
+    "joinedAt": "2026-12-03T07:13:33.192Z"
+  },
+  {
+    "name": "Dr Adnan Rahman",
+    "headline": "Consultant Neurologist",
+    "departmentSlug": "neurology",
+    "specialty": "Neurology",
+    "qualifications": [
+      "MBBS",
+      "MD (Neurology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000021",
+    "experienceYears": 17,
+    "consultationFee": 2500,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Banani",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-21-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.7,
+    "ratingCount": 21,
+    "joinedAt": "2026-12-04T07:20:33.192Z"
+  },
+  {
+    "name": "Dr Sanjida Akter",
+    "headline": "Consultant Pediatrician",
+    "departmentSlug": "pediatrics",
+    "specialty": "Pediatrics",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Pediatrics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000022",
+    "experienceYears": 8,
+    "consultationFee": 1500,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Uttara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-22-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.8,
+    "ratingCount": 32,
+    "joinedAt": "2026-12-05T07:27:33.192Z"
+  },
+  {
+    "name": "Dr Nayeem Hossain",
+    "headline": "Consultant Orthopedic Surgeon",
+    "departmentSlug": "orthopedics",
+    "specialty": "Orthopedics",
+    "qualifications": [
+      "MBBS",
+      "MS (Orthopedics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000023",
+    "experienceYears": 15,
+    "consultationFee": 1900,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Bashundhara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-23-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.9,
+    "ratingCount": 3,
+    "joinedAt": "2026-12-06T07:34:33.192Z"
+  },
+  {
+    "name": "Dr Ishrat Sarker",
+    "headline": "Medicine Specialist",
+    "departmentSlug": "general-medicine",
+    "specialty": "General Medicine",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Medicine)"
+    ],
+    "registrationNumber": "BMDC-TEST-000024",
+    "experienceYears": 6,
+    "consultationFee": 1300,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Baily Road",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-24-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 5,
+    "ratingCount": 14,
+    "joinedAt": "2026-12-07T07:41:33.192Z"
+  },
+  {
+    "name": "Dr Mushfiq Hasan",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000025",
+    "experienceYears": 13,
+    "consultationFee": 1800,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Gulshan",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-25-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 25,
+    "joinedAt": "2026-12-08T07:48:33.192Z"
+  },
+  {
+    "name": "Dr Labiba Islam",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000026",
+    "experienceYears": 20,
+    "consultationFee": 1500,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Mohammadpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-26-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 36,
+    "joinedAt": "2026-12-09T07:55:33.192Z"
+  },
+  {
+    "name": "Dr Saad Karim",
+    "headline": "Consultant Neurologist",
+    "departmentSlug": "neurology",
+    "specialty": "Neurology",
+    "qualifications": [
+      "MBBS",
+      "MD (Neurology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000027",
+    "experienceYears": 11,
+    "consultationFee": 2200,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Lalmatia",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-27-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.7,
+    "ratingCount": 7,
+    "joinedAt": "2026-12-10T07:02:33.192Z"
+  },
+  {
+    "name": "Dr Ayesha Jahan",
+    "headline": "Consultant Pediatrician",
+    "departmentSlug": "pediatrics",
+    "specialty": "Pediatrics",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Pediatrics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000028",
+    "experienceYears": 18,
+    "consultationFee": 1200,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Dhanmondi",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-28-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.8,
+    "ratingCount": 18,
+    "joinedAt": "2026-12-11T07:09:33.192Z"
+  },
+  {
+    "name": "Dr Rashed Ahmed",
+    "headline": "Consultant Orthopedic Surgeon",
+    "departmentSlug": "orthopedics",
+    "specialty": "Orthopedics",
+    "qualifications": [
+      "MBBS",
+      "MS (Orthopedics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000029",
+    "experienceYears": 9,
+    "consultationFee": 1600,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Mirpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-29-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.9,
+    "ratingCount": 29,
+    "joinedAt": "2026-12-12T07:16:33.192Z"
+  },
+  {
+    "name": "Dr Mariam Chowdhury",
+    "headline": "Medicine Specialist",
+    "departmentSlug": "general-medicine",
+    "specialty": "General Medicine",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Medicine)"
+    ],
+    "registrationNumber": "BMDC-TEST-000030",
+    "experienceYears": 16,
+    "consultationFee": 1000,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Shyamoli",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-30-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 5,
+    "ratingCount": 40,
+    "joinedAt": "2026-12-13T07:23:33.192Z"
+  },
+  {
+    "name": "Dr Shakib Rahman",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000031",
+    "experienceYears": 7,
+    "consultationFee": 1900,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Banani",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-31-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 11,
+    "joinedAt": "2026-12-14T07:30:33.192Z"
+  },
+  {
+    "name": "Dr Rumana Akter",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000032",
+    "experienceYears": 14,
+    "consultationFee": 1600,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Uttara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-32-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 22,
+    "joinedAt": "2026-12-15T07:37:33.192Z"
+  },
+  {
+    "name": "Dr Zubair Hossain",
+    "headline": "Consultant Neurologist",
+    "departmentSlug": "neurology",
+    "specialty": "Neurology",
+    "qualifications": [
+      "MBBS",
+      "MD (Neurology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000033",
+    "experienceYears": 5,
+    "consultationFee": 2300,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Bashundhara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-33-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.7,
+    "ratingCount": 33,
+    "joinedAt": "2026-12-16T07:44:33.192Z"
+  },
+  {
+    "name": "Dr Anika Sarker",
+    "headline": "Consultant Pediatrician",
+    "departmentSlug": "pediatrics",
+    "specialty": "Pediatrics",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Pediatrics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000034",
+    "experienceYears": 12,
+    "consultationFee": 1300,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Baily Road",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-34-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.8,
+    "ratingCount": 4,
+    "joinedAt": "2026-12-17T07:51:33.192Z"
+  },
+  {
+    "name": "Dr Ashraful Hasan",
+    "headline": "Consultant Orthopedic Surgeon",
+    "departmentSlug": "orthopedics",
+    "specialty": "Orthopedics",
+    "qualifications": [
+      "MBBS",
+      "MS (Orthopedics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000035",
+    "experienceYears": 19,
+    "consultationFee": 1700,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Gulshan",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-35-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.9,
+    "ratingCount": 15,
+    "joinedAt": "2026-12-01T07:58:33.192Z"
+  },
+  {
+    "name": "Dr Jannat Islam",
+    "headline": "Medicine Specialist",
+    "departmentSlug": "general-medicine",
+    "specialty": "General Medicine",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Medicine)"
+    ],
+    "registrationNumber": "BMDC-TEST-000036",
+    "experienceYears": 10,
+    "consultationFee": 1100,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Mohammadpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-36-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 5,
+    "ratingCount": 26,
+    "joinedAt": "2026-12-02T07:05:33.192Z"
+  },
+  {
+    "name": "Dr Kamal Karim",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000037",
+    "experienceYears": 17,
+    "consultationFee": 2000,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Lalmatia",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-37-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 37,
+    "joinedAt": "2026-12-03T07:12:33.192Z"
+  },
+  {
+    "name": "Dr Sharmin Jahan",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000038",
+    "experienceYears": 8,
+    "consultationFee": 1700,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Dhanmondi",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-38-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 8,
+    "joinedAt": "2026-12-04T07:19:33.192Z"
+  },
+  {
+    "name": "Dr Faisal Ahmed",
+    "headline": "Consultant Neurologist",
+    "departmentSlug": "neurology",
+    "specialty": "Neurology",
+    "qualifications": [
+      "MBBS",
+      "MD (Neurology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000039",
+    "experienceYears": 15,
+    "consultationFee": 2400,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Mirpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-39-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.7,
+    "ratingCount": 19,
+    "joinedAt": "2026-12-05T07:26:33.192Z"
+  },
+  {
+    "name": "Dr Tahmina Chowdhury",
+    "headline": "Consultant Pediatrician",
+    "departmentSlug": "pediatrics",
+    "specialty": "Pediatrics",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Pediatrics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000040",
+    "experienceYears": 6,
+    "consultationFee": 1400,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Shyamoli",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-40-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.8,
+    "ratingCount": 30,
+    "joinedAt": "2026-12-06T07:33:33.192Z"
+  },
+  {
+    "name": "Dr Sajid Rahman",
+    "headline": "Consultant Orthopedic Surgeon",
+    "departmentSlug": "orthopedics",
+    "specialty": "Orthopedics",
+    "qualifications": [
+      "MBBS",
+      "MS (Orthopedics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000041",
+    "experienceYears": 13,
+    "consultationFee": 1800,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Banani",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-41-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.9,
+    "ratingCount": 1,
+    "joinedAt": "2026-12-07T07:40:33.192Z"
+  },
+  {
+    "name": "Dr Raisa Akter",
+    "headline": "Medicine Specialist",
+    "departmentSlug": "general-medicine",
+    "specialty": "General Medicine",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Medicine)"
+    ],
+    "registrationNumber": "BMDC-TEST-000042",
+    "experienceYears": 20,
+    "consultationFee": 1200,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Uttara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-42-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 5,
+    "ratingCount": 12,
+    "joinedAt": "2026-12-08T07:47:33.192Z"
+  },
+  {
+    "name": "Dr Muntasir Hossain",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000043",
+    "experienceYears": 11,
+    "consultationFee": 2100,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Bashundhara",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-43-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 23,
+    "joinedAt": "2026-12-09T07:54:33.192Z"
+  },
+  {
+    "name": "Dr Nadia Sarker",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000044",
+    "experienceYears": 18,
+    "consultationFee": 1800,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Baily Road",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-44-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 34,
+    "joinedAt": "2026-12-10T07:01:33.192Z"
+  },
+  {
+    "name": "Dr Omar Hasan",
+    "headline": "Consultant Neurologist",
+    "departmentSlug": "neurology",
+    "specialty": "Neurology",
+    "qualifications": [
+      "MBBS",
+      "MD (Neurology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000045",
+    "experienceYears": 9,
+    "consultationFee": 2500,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Gulshan",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-45-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.7,
+    "ratingCount": 5,
+    "joinedAt": "2026-12-11T07:08:33.192Z"
+  },
+  {
+    "name": "Dr Faria Islam",
+    "headline": "Consultant Pediatrician",
+    "departmentSlug": "pediatrics",
+    "specialty": "Pediatrics",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Pediatrics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000046",
+    "experienceYears": 16,
+    "consultationFee": 1500,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Mohammadpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-46-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.8,
+    "ratingCount": 16,
+    "joinedAt": "2026-12-12T07:15:33.192Z"
+  },
+  {
+    "name": "Dr Riyad Karim",
+    "headline": "Consultant Orthopedic Surgeon",
+    "departmentSlug": "orthopedics",
+    "specialty": "Orthopedics",
+    "qualifications": [
+      "MBBS",
+      "MS (Orthopedics)"
+    ],
+    "registrationNumber": "BMDC-TEST-000047",
+    "experienceYears": 7,
+    "consultationFee": 1900,
+    "bio": "Focuses on preventive care, accurate diagnosis, and clear patient communication.",
+    "city": "Dhaka",
+    "area": "Lalmatia",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-47-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.9,
+    "ratingCount": 27,
+    "joinedAt": "2026-12-13T07:22:33.192Z"
+  },
+  {
+    "name": "Dr Sohana Jahan",
+    "headline": "Medicine Specialist",
+    "departmentSlug": "general-medicine",
+    "specialty": "General Medicine",
+    "qualifications": [
+      "MBBS",
+      "FCPS (Medicine)"
+    ],
+    "registrationNumber": "BMDC-TEST-000048",
+    "experienceYears": 14,
+    "consultationFee": 1300,
+    "bio": "Combines clinical experience with practical, evidence-based treatment approaches.",
+    "city": "Dhaka",
+    "area": "Dhanmondi",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-48-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 5,
+    "ratingCount": 38,
+    "joinedAt": "2026-12-14T07:29:33.192Z"
+  },
+  {
+    "name": "Dr Nafis Ahmed",
+    "headline": "Consultant Cardiologist",
+    "departmentSlug": "cardiology",
+    "specialty": "Cardiology",
+    "qualifications": [
+      "MBBS",
+      "MD (Cardiology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000049",
+    "experienceYears": 5,
+    "consultationFee": 1800,
+    "bio": "Treats chronic conditions with evidence-based care and patient education.",
+    "city": "Dhaka",
+    "area": "Mirpur",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-49-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.5,
+    "ratingCount": 9,
+    "joinedAt": "2026-12-15T07:36:33.192Z"
+  },
+  {
+    "name": "Dr Lubna Chowdhury",
+    "headline": "Consultant Dermatologist",
+    "departmentSlug": "dermatology",
+    "specialty": "Dermatology",
+    "qualifications": [
+      "MBBS",
+      "MD (Dermatology)"
+    ],
+    "registrationNumber": "BMDC-TEST-000050",
+    "experienceYears": 12,
+    "consultationFee": 1500,
+    "bio": "Provides patient-centered diagnosis, treatment planning, and follow-up care.",
+    "city": "Dhaka",
+    "area": "Shyamoli",
+    "modes": [
+      "ONLINE",
+      "IN_PERSON"
+    ],
+    "languages": [
+      "Bangla",
+      "English"
+    ],
+    "credentials": [
+      {
+        "label": "SAMPLE TEST DOCUMENT — NOT A REAL CREDENTIAL",
+        "url": "https://example.com/test-fixtures/doctor-50-mbbs.pdf"
+      }
+    ],
+    "ratingAvg": 4.6,
+    "ratingCount": 20,
+    "joinedAt": "2026-12-16T07:43:33.192Z"
+  }
+]

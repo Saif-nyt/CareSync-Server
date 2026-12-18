@@ -1,5 +1,6 @@
 import type { Document, Filter, Sort } from 'mongodb';
 
+import { env } from '../../config/index.js';
 import { COLLECTIONS, db, idFilter, userFilter, users } from '../../db/collections.js';
 import { ApiError, logger, newId, paginate, skipOf, type Paginated } from '../../utils/index.js';
 import { getDepartmentBySlug } from '../departments/departments.service.js';
@@ -16,8 +17,11 @@ type DoctorRecord = DoctorDocument & { account?: unknown };
 
 export type DoctorListItem = Omit<
   DoctorDocument,
-  'credentials' | 'registrationNumber' | 'isTestFixture'
+  'credentials' | 'registrationNumber' | 'isTestFixture' | 'fixtureSource'
 >;
+
+/** Marker used by scripts/seed-doctors.ts for curated development fixtures. */
+export const CURATED_FIXTURE_SOURCE = 'doctors-json-seed';
 
 /** Strips admin-only and internal fields from anything returned publicly. */
 function toPublic(doc: DoctorRecord): DoctorListItem {
@@ -25,6 +29,7 @@ function toPublic(doc: DoctorRecord): DoctorListItem {
     credentials: _credentials,
     registrationNumber: _registrationNumber,
     isTestFixture: _isTestFixture,
+    fixtureSource: _fixtureSource,
     account: _account,
     ...rest
   } = doc;
@@ -92,12 +97,28 @@ function publicProfileCompletenessExpr(): Document {
   };
 }
 
-function publicBaseMatch(): Document {
+function publicFixtureCondition(): Document {
+  if (env.includeTestFixtures) {
+    return {
+      $or: [
+        { isTestFixture: { $ne: true } },
+        { isTestFixture: true, fixtureSource: CURATED_FIXTURE_SOURCE },
+      ],
+    };
+  }
+
+  return { isTestFixture: { $ne: true } };
+}
+
+function publicBaseMatch(extraAnd: Document[] = []): Document {
   return {
     verificationStatus: 'VERIFIED',
     accountStatus: 'ACTIVE',
-    isTestFixture: { $ne: true },
-    $expr: publicProfileCompletenessExpr(),
+    $and: [
+      { $expr: publicProfileCompletenessExpr() },
+      ...extraAnd,
+      publicFixtureCondition(),
+    ],
   };
 }
 
@@ -170,25 +191,29 @@ export async function getDoctorById(id: string): Promise<DoctorDocument | null> 
  * partial unique index on active registration numbers can be created safely.
  */
 export async function normalizeDoctorTestFixtureDefaults(): Promise<number> {
-  const result = await collection().updateMany(
+  const defaults = await collection().updateMany(
     { isTestFixture: { $exists: false } } as Filter<DoctorDocument>,
     { $set: { isTestFixture: false } },
   );
 
-  if (result.modifiedCount > 0) {
-    logger.info(`Initialised isTestFixture=false on ${result.modifiedCount} doctor profile(s).`);
+  // Tag legacy E2E fixtures so they never qualify for curated dev inclusion.
+  const legacyFixtures = await collection().updateMany(
+    { isTestFixture: true, fixtureSource: { $exists: false } } as Filter<DoctorDocument>,
+    { $set: { fixtureSource: 'e2e-automation' } },
+  );
+
+  const modified = defaults.modifiedCount + legacyFixtures.modifiedCount;
+  if (modified > 0) {
+    logger.info(
+      `Normalised fixture metadata on ${modified} doctor profile(s) (${defaults.modifiedCount} defaults, ${legacyFixtures.modifiedCount} legacy E2E markers).`,
+    );
   }
 
-  return result.modifiedCount;
+  return modified;
 }
 
 export async function getPublicDoctorBySlugOrId(key: string): Promise<DoctorListItem | null> {
-  const match: Document = {
-    verificationStatus: 'VERIFIED',
-    accountStatus: 'ACTIVE',
-    isTestFixture: { $ne: true },
-    $and: [{ $or: [{ _id: key }, { userId: key }] }, { $expr: publicProfileCompletenessExpr() }],
-  };
+  const match = publicBaseMatch([{ $or: [{ _id: key }, { userId: key }] }]);
 
   const rows = await collection()
     .aggregate<DoctorRecord>([
@@ -254,6 +279,7 @@ export async function upsertDoctorProfile(
       credentials: [],
       accountStatus: 'ACTIVE',
       isTestFixture: false,
+      fixtureSource: null,
       ratingAvg: 0,
       ratingCount: 0,
       createdAt: now,

@@ -97,6 +97,16 @@ const envSchema = z
      * automated tests). Leave unset in normal development and production.
      */
     STRIPE_API_BASE_URL: optionalNonEmpty,
+
+    /**
+     * Development-only catalogue switch. When true outside production, the
+     * public doctor queries may include curated catalogue fixtures (seeded
+     * sample doctors); it is always forced off in production/Vercel runtimes.
+     */
+    INCLUDE_TEST_FIXTURES: z
+      .union([z.boolean(), z.string()])
+      .optional()
+      .transform((value) => value === true || value === 'true' || value === '1'),
   })
   .superRefine((data, ctx) => {
     const hasId = Boolean(data.GOOGLE_CLIENT_ID);
@@ -142,6 +152,9 @@ const imageUploadEnabled = Boolean(parsed.IMGBB_API_KEY);
 const adminSeedEnabled = Boolean(parsed.ADMIN_EMAIL && parsed.ADMIN_PASSWORD);
 const stripeEnabled = Boolean(parsed.STRIPE_SECRET_KEY);
 const stripeWebhookEnabled = Boolean(parsed.STRIPE_WEBHOOK_SECRET);
+const isProductionRuntime =
+  parsed.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+const includeTestFixtures = !isProductionRuntime && parsed.INCLUDE_TEST_FIXTURES;
 
 export const env = {
   ...parsed,
@@ -152,6 +165,8 @@ export const env = {
   adminSeedEnabled,
   stripeEnabled,
   stripeWebhookEnabled,
+  isProductionRuntime,
+  includeTestFixtures,
   isProduction: parsed.NODE_ENV === 'production',
   isDevelopment: parsed.NODE_ENV === 'development',
   isTest: parsed.NODE_ENV === 'test',

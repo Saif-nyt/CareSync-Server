@@ -44,6 +44,12 @@ export interface DoctorDocument {
    * appointments, reviews and payment records intact.
    */
   isTestFixture?: boolean;
+  /**
+   * Origin of a test fixture. Curated catalogue fixtures (`doctors-json-seed`)
+   * may be opted into public discovery only by the explicit non-production
+   * INCLUDE_TEST_FIXTURES switch; E2E automation fixtures stay hidden.
+   */
+  fixtureSource?: string | null;
   ratingAvg: number;
   ratingCount: number;
   createdAt: Date;
