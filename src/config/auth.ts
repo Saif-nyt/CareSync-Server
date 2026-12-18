@@ -83,6 +83,20 @@ export const auth = betterAuth({
 
   socialProviders,
 
+  /**
+   * Account linking for verified social providers.
+   *
+   * New Google users are created as PATIENT (see `databaseHooks.user.create`).
+   * Existing password accounts are never duplicated: implicit linking only
+   * happens under Better Auth's safe rules (trusted provider + verified email).
+   */
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders: ['google'],
+    },
+  },
+
   user: {
     additionalFields: {
       /** Capability label. Server-owned: never accepted from a request body. */
@@ -123,14 +137,24 @@ export const auth = betterAuth({
   },
 
   advanced: {
-    defaultCookieAttributes: {
-      httpOnly: true,
-      sameSite: 'lax',
-      // `Secure` requires HTTPS. Better Auth would otherwise force it whenever
-      // NODE_ENV is production, which breaks plain-HTTP local runs.
-      secure: env.isProduction,
-      path: '/',
-    },
+    defaultCookieAttributes: (() => {
+      /**
+       * The deployed frontend and API live on different `*.vercel.app`
+       * subdomains, which browsers treat as cross-site. A `SameSite=Lax`
+       * cookie is therefore discarded on XHR signup/login responses. HTTPS
+       * deployments use `SameSite=None; Secure` so credentialed cross-origin
+       * auth requests keep the session; local HTTP keeps `Lax`.
+       */
+      const crossSiteHttps =
+        env.isProduction || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+
+      return {
+        httpOnly: true,
+        sameSite: crossSiteHttps ? ('none' as const) : ('lax' as const),
+        secure: crossSiteHttps,
+        path: '/',
+      };
+    })(),
   },
 
   /**
