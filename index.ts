@@ -49,7 +49,7 @@ import { profileRoutes } from './src/modules/profile/index.js';
 import { recordRoutes } from './src/modules/records/index.js';
 import { reviewRoutes } from './src/modules/reviews/index.js';
 import { slotRoutes } from './src/modules/slots/index.js';
-import { ApiError, logger, sendSuccess } from './src/utils/index.js';
+import { ApiError, logger } from './src/utils/index.js';
 
 function createCorsOptions(): CorsOptions {
   return {
@@ -94,17 +94,6 @@ export function createApp(): Express {
       stream: { write: (message: string) => void process.stdout.write(message) },
     }),
   );
-
-  app.get('/', (_req, res) => {
-    sendSuccess(res, {
-      message: 'CareSync API is running',
-      data: {
-        name: 'CareSync API',
-        health: '/api/health',
-        auth: '/api/auth',
-      },
-    });
-  });
 
   // ---------------------------------------------------------------------------
   // Better Auth — every endpoint under /api/auth is handled by Better Auth.
@@ -240,9 +229,14 @@ async function initializeVercelApp(): Promise<Express> {
     initialized ??= (async () => {
       await connectDatabase();
       await ensureIndexes();
+      await migrateLegacyAppointmentPayments();
       await runSeeds();
       vercelApp = createApp();
-    })();
+    })().catch((error: unknown) => {
+      // Allow a later invocation to retry a failed cold start.
+      initialized = undefined;
+      throw error;
+    });
     await initialized;
   }
   return vercelApp!;
