@@ -3,6 +3,7 @@ import type { Filter } from 'mongodb';
 import { COLLECTIONS, db } from '../../db/collections.js';
 import { ApiError, newId, paginate, skipOf, type Paginated } from '../../utils/index.js';
 import { getDoctorByUserId } from '../doctors/doctors.service.js';
+import { syncPaymentsOnAppointmentCancelled } from '../payments/payments.service.js';
 import { claimSlot, getSlot, isDuplicateKey, releaseSlot } from '../slots/slots.service.js';
 import {
   TRANSITIONS,
@@ -76,7 +77,12 @@ export async function bookAppointment(
     reason: input.reason ?? null,
     cancelledBy: null,
     cancellationReason: null,
-    paymentStatus: 'NOT_APPLICABLE',
+    bookingRef: `CS-${newId().slice(0, 8).toUpperCase()}`,
+    paymentStatus: 'UNPAID',
+    amountPaid: null,
+    paymentId: null,
+    paymentReference: null,
+    paidAt: null,
     attendanceMarkedAt: null,
     completedAt: null,
     createdAt: now,
@@ -212,7 +218,13 @@ export async function cancelAppointment(
   // Cancelling frees the slot for someone else (BR-45).
   await releaseSlot(appointment.slotId);
 
-  return updated;
+  // Cancel any open Stripe Checkout Session so a cancelled appointment cannot
+  // be paid afterwards. A payment that still completes is auto-refunded by the
+  // webhook handler, keeping appointment and payment state consistent.
+  await syncPaymentsOnAppointmentCancelled(updated);
+
+  const fresh = await collection().findOne({ _id: appointment._id });
+  return fresh ?? updated;
 }
 
 export async function transitionStatus(

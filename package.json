@@ -13,7 +13,8 @@
     "dev": "tsx watch index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "verify:payments": "node scripts/verify-payments.mjs"
   },
   "keywords": [
     "caresync",
@@ -30,6 +31,7 @@
     "helmet": "^9.0.0",
     "mongodb": "^7.10.1",
     "morgan": "^1.12.1",
+    "stripe": "^23.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -32,6 +32,8 @@ export const COLLECTIONS = {
   contactMessages: 'contactMessages',
   savedSpecialists: 'savedSpecialists',
   auditLogs: 'auditLogs',
+  payments: 'payments',
+  paymentWebhookEvents: 'paymentWebhookEvents',
 } as const;
 
 export type CollectionName = (typeof COLLECTIONS)[keyof typeof COLLECTIONS];

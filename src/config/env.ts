@@ -66,6 +66,37 @@ const envSchema = z
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
+
+    /**
+     * Stripe payments (optional). Endpoints return an actionable 503 until the
+     * secret key is present; the webhook endpoint refuses events until the
+     * signing secret is configured. Never expose these to the frontend.
+     */
+    STRIPE_SECRET_KEY: optionalNonEmpty,
+    STRIPE_WEBHOOK_SECRET: optionalNonEmpty,
+    /** Stripe presentment currency (3-letter ISO code, lowercase). */
+    PAYMENT_CURRENCY: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z]{3}$/, 'PAYMENT_CURRENCY must be a 3-letter ISO currency code')
+      .default('usd'),
+    /**
+     * Platform fee currency. Appointments are priced in BDT; Stripe does not
+     * process BDT, so fees are converted at BDT per 1 unit of PAYMENT_CURRENCY.
+     */
+    PAYMENT_FEE_CURRENCY: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{3}$/, 'PAYMENT_FEE_CURRENCY must be a 3-letter ISO currency code')
+      .default('BDT'),
+    PAYMENT_FX_RATE: z.coerce.number().positive().default(1),
+    /**
+     * Optional Stripe API base URL override (for example a local mock in
+     * automated tests). Leave unset in normal development and production.
+     */
+    STRIPE_API_BASE_URL: optionalNonEmpty,
   })
   .superRefine((data, ctx) => {
     const hasId = Boolean(data.GOOGLE_CLIENT_ID);
@@ -109,6 +140,8 @@ const frontendOrigins: readonly string[] = parsed.FRONTEND_URL.split(',')
 const googleOAuthEnabled = Boolean(parsed.GOOGLE_CLIENT_ID && parsed.GOOGLE_CLIENT_SECRET);
 const imageUploadEnabled = Boolean(parsed.IMGBB_API_KEY);
 const adminSeedEnabled = Boolean(parsed.ADMIN_EMAIL && parsed.ADMIN_PASSWORD);
+const stripeEnabled = Boolean(parsed.STRIPE_SECRET_KEY);
+const stripeWebhookEnabled = Boolean(parsed.STRIPE_WEBHOOK_SECRET);
 
 export const env = {
   ...parsed,
@@ -117,6 +150,8 @@ export const env = {
   googleOAuthEnabled,
   imageUploadEnabled,
   adminSeedEnabled,
+  stripeEnabled,
+  stripeWebhookEnabled,
   isProduction: parsed.NODE_ENV === 'production',
   isDevelopment: parsed.NODE_ENV === 'development',
   isTest: parsed.NODE_ENV === 'test',

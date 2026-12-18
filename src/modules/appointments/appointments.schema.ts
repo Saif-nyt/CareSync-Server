@@ -12,8 +12,23 @@ export const APPOINTMENT_STATUSES = [
 ] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
-/** Statuses that occupy a slot — these are what the unique index covers. */
+/** Payment statuses that occupy a slot — these are what the unique index covers. */
 export const OCCUPYING_STATUSES: AppointmentStatus[] = ['PENDING', 'CONFIRMED', 'IN_PROGRESS'];
+
+/**
+ * Appointment-level payment state. Individual checkout attempts live in the
+ * `payments` collection with a richer transaction status (Pending, Paid,
+ * Failed, Cancelled, Expired, Refunded); this mirrors the meaningful outcome
+ * for the appointment itself.
+ */
+export const APPOINTMENT_PAYMENT_STATUSES = [
+  'UNPAID',
+  'PENDING',
+  'PAID',
+  'FAILED',
+  'REFUNDED',
+] as const;
+export type AppointmentPaymentStatus = (typeof APPOINTMENT_PAYMENT_STATUSES)[number];
 
 export interface AppointmentDocument {
   _id: string;
@@ -33,8 +48,16 @@ export interface AppointmentDocument {
   reason?: string | null;
   cancelledBy?: 'PATIENT' | 'OPERATOR' | 'ADMIN' | null;
   cancellationReason?: string | null;
-  /** Reserved for the deferred payment integration. Never `PAID` today. */
-  paymentStatus: 'NOT_APPLICABLE';
+  /** Human-readable booking reference used on receipts and Stripe metadata. */
+  bookingRef: string;
+  /** Synchronised from verified Stripe webhook events via the payments module. */
+  paymentStatus: AppointmentPaymentStatus;
+  /** Verified paid amount in the platform fee currency (BDT). */
+  amountPaid?: number | null;
+  /** Active / most recent payment transaction id. */
+  paymentId?: string | null;
+  paymentReference?: string | null;
+  paidAt?: Date | null;
   attendanceMarkedAt?: Date | null;
   completedAt?: Date | null;
   createdAt: Date;

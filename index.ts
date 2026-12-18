@@ -40,11 +40,16 @@ import { clinicRoutes } from './src/modules/clinics/index.js';
 import { contactRoutes } from './src/modules/contact/index.js';
 import { departmentRoutes } from './src/modules/departments/index.js';
 import { doctorRoutes } from './src/modules/doctors/index.js';
+import {
+  migrateLegacyAppointmentPayments,
+  paymentRoutes,
+  stripeWebhookRoutes,
+} from './src/modules/payments/index.js';
 import { profileRoutes } from './src/modules/profile/index.js';
 import { recordRoutes } from './src/modules/records/index.js';
 import { reviewRoutes } from './src/modules/reviews/index.js';
 import { slotRoutes } from './src/modules/slots/index.js';
-import { ApiError, logger } from './src/utils/index.js';
+import { ApiError, logger, sendSuccess } from './src/utils/index.js';
 
 function createCorsOptions(): CorsOptions {
   return {
@@ -90,6 +95,17 @@ export function createApp(): Express {
     }),
   );
 
+  app.get('/', (_req, res) => {
+    sendSuccess(res, {
+      message: 'CareSync API is running',
+      data: {
+        name: 'CareSync API',
+        health: '/api/health',
+        auth: '/api/auth',
+      },
+    });
+  });
+
   // ---------------------------------------------------------------------------
   // Better Auth — every endpoint under /api/auth is handled by Better Auth.
   // Express 5 uses path-to-regexp v8, hence the named wildcard `*splat`.
@@ -104,7 +120,14 @@ export function createApp(): Express {
   app.use('/api/auth/sign-in', rateLimit({ keyPrefix: 'auth', max: env.AUTH_RATE_LIMIT_MAX }));
   app.use('/api/auth/sign-up', rateLimit({ keyPrefix: 'auth', max: env.AUTH_RATE_LIMIT_MAX }));
 
-  // Body parsing comes AFTER the auth handler.
+  // ---------------------------------------------------------------------------
+  // Stripe webhook — MUST come before `express.json()`.
+  // Signature verification needs the exact raw request body, so the route
+  // applies `express.raw()` itself before the global parser can consume it.
+  // ---------------------------------------------------------------------------
+  app.use('/api/webhooks/stripe', stripeWebhookRoutes);
+
+  // Body parsing comes AFTER the auth handler and the Stripe webhook route.
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
@@ -131,6 +154,7 @@ export function createApp(): Express {
   app.use('/api/clinics', clinicRoutes);
   app.use('/api/slots', slotRoutes);
   app.use('/api/appointments', appointmentRoutes);
+  app.use('/api/payments', paymentRoutes);
   app.use('/api/analytics', analyticsRoutes);
   app.use('/api/reviews', reviewRoutes);
   app.use('/api/records', recordRoutes);
@@ -175,6 +199,7 @@ async function shutdown(signal: string): Promise<void> {
 async function startServer(): Promise<void> {
   await connectDatabase();
   await ensureIndexes();
+  await migrateLegacyAppointmentPayments();
   await runSeeds();
 
   const app = createApp();
@@ -186,6 +211,11 @@ async function startServer(): Promise<void> {
     logger.info(`CORS origins:    ${env.frontendOrigins.join(', ')}`);
     logger.info(
       `Google OAuth:    ${env.googleOAuthEnabled ? 'enabled' : 'credentials not set'}`,
+    );
+    logger.info(
+      `Stripe payments: ${env.stripeEnabled ? 'enabled' : 'not configured'} · webhook: ${
+        env.stripeWebhookEnabled ? 'configured' : 'not configured'
+      }`,
     );
   });
 }

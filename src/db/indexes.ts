@@ -72,6 +72,29 @@ export async function ensureIndexes(): Promise<void> {
 
     database.collection(COLLECTIONS.auditLogs).createIndex({ createdAt: -1 }),
     database.collection(COLLECTIONS.auditLogs).createIndex({ actorId: 1, createdAt: -1 }),
+
+    // Payments — one open checkout session per appointment, enforced by the
+    // database so two simultaneous requests cannot open duplicate sessions.
+    // When a payment leaves PENDING the partial index releases the appointment
+    // for a retry.
+    database.collection(COLLECTIONS.payments).createIndex(
+      { appointmentId: 1 },
+      { unique: true, partialFilterExpression: { status: 'PENDING' } },
+    ),
+    database.collection(COLLECTIONS.payments).createIndex(
+      { stripeSessionId: 1 },
+      { unique: true, partialFilterExpression: { stripeSessionId: { $type: 'string' } } },
+    ),
+    database.collection(COLLECTIONS.payments).createIndex(
+      { stripePaymentIntentId: 1 },
+      { partialFilterExpression: { stripePaymentIntentId: { $type: 'string' } } },
+    ),
+    database.collection(COLLECTIONS.payments).createIndex({ patientId: 1, createdAt: -1 }),
+    database.collection(COLLECTIONS.payments).createIndex({ doctorId: 1, createdAt: -1 }),
+    database.collection(COLLECTIONS.payments).createIndex({ status: 1, createdAt: -1 }),
+
+    // Webhook idempotency: the Stripe event id is the document `_id`.
+    database.collection(COLLECTIONS.paymentWebhookEvents).createIndex({ status: 1, receivedAt: -1 }),
   ]);
 
   logger.info('Database indexes ensured.');
