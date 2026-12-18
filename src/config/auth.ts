@@ -73,6 +73,11 @@ export const auth = betterAuth({
   // Browser origins allowed to drive the auth endpoints.
   trustedOrigins: [...env.frontendOrigins],
 
+  /** OAuth/API failures that redirect should land on the frontend login page. */
+  onAPIError: {
+    errorURL: `${env.frontendOrigins[0] ?? 'http://localhost:3000'}/login?error=oauth`,
+  },
+
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 6,
