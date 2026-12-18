@@ -407,19 +407,23 @@ Assignment refs `L-1`, `L-2`, `P-1`–`P-9`, `M-4`, `M-5`.
 | `FR-NOT-03` | Loading and error states accompany every async action. | MVP | `ASG` `M-4`. |
 | `FR-NOT-04` | In-app notifications for appointment status changes. | REC | doc 02 module `notifications`. |
 
-### 2.19 `PAY` — Payment integration (**DEFERRED**)
+### 2.19 `PAY` — Payment integration (**IMPLEMENTED — Stripe**)
 
-`DEFERRED` — architecture reserved only. **No part of this is implemented this phase.**
+Stripe-hosted Checkout is implemented end-to-end; SSLCommerz is not used. The Express API owns
+Stripe secrets and payment state (verified webhooks only); the Next.js client redirects to the
+hosted Checkout URL and displays API-verified status.
 
-| ID | Requirement | Reserved contract |
+| ID | Requirement | Implemented contract |
 | --- | --- | --- |
-| `PY-1` | Gateway flow (SSLCommerz recommended / Stripe) confirming bookings. | `payments` collection + `/api/payments/*` route slot |
-| `PY-2` | Sandbox configuration on Express + Next.js. | `SSLCOMMERZ_*` / `STRIPE_*` env slots in `.env.example` |
-| `PY-3` | `/success`, `/fail`, `/cancel` callback redirects. | Frontend route slots `/payment/{success,fail,cancel}` |
-| `PY-4` | Persist transaction ID, booking reference, status (Paid/Unpaid), timestamp. | `Payment` schema: `transactionId`, `bookingRef`, `status`, `amount`, `createdAt` |
+| `PY-1` | Gateway flow (Stripe) confirming bookings. | `POST /api/payments/checkout` (patient, own appointment only) creates one open Stripe Checkout Session per appointment from the server-side fee; `POST /api/webhooks/stripe` verifies signatures against the raw body and updates state idempotently |
+| `PY-2` | Sandbox configuration on Express + Next.js. | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENT_CURRENCY`, `PAYMENT_FEE_CURRENCY`, `PAYMENT_FX_RATE` in backend `.env.example` (names only); frontend needs no Stripe secrets |
+| `PY-3` | `/success`, `/fail`, `/cancel` callback redirects. | `/payment/success` polls API status (never marks paid on redirect), `/payment/cancel` (Stripe `cancel_url`), `/payment/fail` shows webhook-recorded failure with retry |
+| `PY-4` | Persist transaction ID, booking reference, status (Paid/Unpaid), timestamp. | `payments` collection: Stripe session/PaymentIntent ids, `bookingRef`, fee/charge amounts, currencies, `status` (`PENDING`/`PAID`/`FAILED`/`CANCELLED`/`EXPIRED`/`REFUNDED`), timestamps, failure reason; appointments mirror `paymentStatus` (`UNPAID`/`PENDING`/`PAID`/`FAILED`/`REFUNDED`), `amountPaid`, `paymentReference`, `paidAt`. `paymentWebhookEvents` enforces unique Stripe event ids |
 
-Architectural consequence today: `Appointment` carries a **nullable** payment reference and a
-`paymentStatus` that is `NOT_APPLICABLE` until `PY*` lands (`Q-06`).
+Payment endpoints are protected by `requireAuth` (session cookie or Bearer JWT) plus role/ownership
+checks. Cancelling an appointment cancels its open payment and expires the Stripe session; a late
+successful payment is auto-refunded and recorded as `REFUNDED`. Revenue analytics sum only
+webhook-verified `PAID` appointments (`paymentAnalyticsAvailable: true`).
 
 ### 2.20 `AI` — AI health assistant (**DEFERRED**)
 

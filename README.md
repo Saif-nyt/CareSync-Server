@@ -89,13 +89,25 @@ characters, at least one uppercase and one lowercase letter).
 - **Reviews & moderation** — patients review completed appointments; doctors can reply once;
   administrators list all reviews, hide/restore them, and hidden reviews are excluded from public
   lists, doctor rating recomputation and analytics averages.
+- **Stripe payments** — patients pay consultation fees through Stripe-hosted Checkout. The API
+  derives the payable amount from the server-side appointment fee, creates (or safely reuses) one
+  open Checkout Session per appointment, verifies webhook signatures against the raw request body,
+  and updates payment/appointment state only from verified Stripe events. Transactions store Stripe
+  session/PaymentIntent ids, booking references, amounts, currencies, statuses and timestamps, and
+  webhook processing is idempotent via a Stripe event-id ledger. `GET /api/payments/me`,
+  `GET /api/payments/appointment/:appointmentId`, `GET /api/payments/:id` and the admin
+  `GET /api/payments/admin` audit expose payment status and history.
+- **Payments & appointment consistency** — cancelling an appointment cancels its open payment and
+  expires the Stripe session; a payment that still completes afterwards is refunded automatically
+  via Stripe and recorded as `REFUNDED`, never marking a cancelled appointment paid.
 - **Analytics (CH-1)** — MongoDB aggregation pipelines power operator and platform analytics
-  (appointments, completion counts, ratings, top specialties, monthly volume). Payment analytics is
-  explicitly reported as unavailable (`paymentAnalyticsAvailable: false`).
+  (appointments, completion counts, ratings, top specialties, monthly volume). Revenue is the real
+  sum of `PAID` appointments confirmed by Stripe webhooks (`paymentAnalyticsAvailable: true`);
+  pending, failed, cancelled, expired and refunded transactions are excluded.
 - **Profile & support** — account profile updates, avatar uploads via ImgBB when configured, saved
   specialists, contact/support tickets with admin resolution, and an append-only audit log.
-- **Not included in this build** — payment gateways and the AI health assistant are intentionally
-  excluded; no mock financial or AI data is generated.
+- **Not included in this build** — the AI health assistant is intentionally deferred; no mock AI
+  data is generated.
 
 ---
 
@@ -114,6 +126,8 @@ All application responses use the envelope `{ success, message, data }`. Better 
 | Clinics | `/api/clinics` | `GET /` verified directory, `GET /:id` with affiliated doctors, `GET/PUT /me/profile` |
 | Slots | `/api/slots` | `GET /`, `GET /doctor/:doctorId`, `POST /`, `PATCH /:id`, `DELETE /:id` |
 | Appointments | `/api/appointments` | `POST /`, `GET /`, `GET /:id`, `POST /:id/cancel`, `PATCH /:id/status` |
+| Payments | `/api/payments` | `POST /checkout` (patient starts/resumes Stripe Checkout), `GET /me` (patient history), `GET /appointment/:appointmentId`, `GET /:id`, `GET /admin` (admin transaction audit) |
+| Stripe webhook | `/api/webhooks/stripe` | `POST` only — raw-body signature verification (`Stripe-Signature`), idempotent processing of `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `payment_intent.payment_failed`, `charge.refunded` |
 | Records | `/api/records` | `GET/PUT /me/profile`, `GET/POST /me/symptoms`, `GET /me`, `GET /appointment/:id`, `POST /consultation-note`, `POST /prescriptions` |
 | Reviews | `/api/reviews` | `GET /doctor/:doctorId`, `GET /me`, `POST /`, `POST /:id/reply` |
 | Profile | `/api/profile` | `GET /me`, `PATCH /`, `POST /avatar`, `GET/POST/DELETE /saved` |
@@ -167,6 +181,11 @@ cp .env.example .env
 | `IMGBB_API_KEY` | No | — | Enables avatar uploads; blank returns an actionable `422` |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | No | — | Provisions the demo administrator on startup when both are set |
 | `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX` | No | `60000`, `120`, `20` | Global and auth rate-limit tuning |
+| `STRIPE_SECRET_KEY` | For payments | — | Stripe secret key (`sk_test_…` in sandbox). Never exposed to the frontend |
+| `STRIPE_WEBHOOK_SECRET` | For webhooks | — | Signing secret (`whsec_…`) for `POST /api/webhooks/stripe`; from the Stripe Dashboard endpoint or `stripe listen` |
+| `PAYMENT_CURRENCY` | No | `usd` | Stripe presentment currency (Stripe does not process BDT) |
+| `PAYMENT_FEE_CURRENCY` | No | `BDT` | Currency of appointment fees stored in MongoDB |
+| `PAYMENT_FX_RATE` | No | `1` | BDT per 1 unit of `PAYMENT_CURRENCY` used when creating a Checkout Session |
 
 Never commit `.env`; only `.env.example` belongs in git.
 
@@ -188,12 +207,38 @@ automatically.
 With MongoDB and the API running:
 
 ```bash
-bash scripts/verify-api.sh      # end-to-end API checks (106 assertions)
-bash scripts/verify-booking.sh  # booking pipeline + collision checks (12 assertions)
+bash scripts/verify-api.sh          # end-to-end API checks (106 assertions)
+bash scripts/verify-booking.sh      # booking pipeline + collision checks (12 assertions)
+npm run verify:payments             # Stripe payment lifecycle checks (142 assertions)
 ```
 
-The scripts exercise real Better Auth cookie-jar sessions and create temporary test accounts,
+The shell scripts exercise real Better Auth cookie-jar sessions and create temporary test accounts,
 slots, appointments and clinics. They read `ADMIN_PASSWORD` from `.env`.
+
+`npm run verify:payments` is self-contained: it starts a test API instance with a local mock
+Stripe API and signs webhook payloads with the Stripe SDK, so it never contacts Stripe or makes
+charges. It covers successful payment, failed payment, cancellation, session expiry, invalid
+webhook signatures, duplicate deliveries, duplicate/concurrent checkout attempts, role and
+ownership checks, manipulated amounts, webhook amount mismatch, appointment cancellation
+consistency, automatic refunds, refund webhooks, analytics, transaction audit and JWT access.
+
+### 5. Stripe sandbox setup
+
+1. Add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` to `.env` (values only in your local env,
+   never committed). Keep `PAYMENT_CURRENCY=usd` (or another Stripe-supported currency) and set
+   `PAYMENT_FX_RATE` to the BDT-per-unit conversion you want to charge.
+2. Forward webhooks locally:
+   ```bash
+   stripe listen --forward-to localhost:5001/api/webhooks/stripe
+   ```
+   Copy the printed `whsec_…` into `STRIPE_WEBHOOK_SECRET` and restart the API.
+3. In the Stripe Dashboard, register the production webhook endpoint
+   `https://<api-origin>/api/webhooks/stripe` and subscribe to:
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `checkout.session.expired`,
+   `payment_intent.payment_failed`, `charge.refunded`.
+4. Use Stripe test cards (`4242 4242 4242 4242` succeeds; `4000 0000 0000 9995` is declined) or
+   `stripe trigger`. Payments are recorded as paid only after the signed webhook is processed.
 
 ### 5. Run the frontend
 
@@ -228,7 +273,7 @@ Assignment 10/
 │   ├── services/                 # audit trail, account provisioning, startup seeding
 │   ├── types/                    # roles, provider types, verification states
 │   └── utils/                    # ApiError, response envelopes, pagination, logger
-├── scripts/                      # verify-api.sh, verify-booking.sh
+├── scripts/                      # verify-api.sh, verify-booking.sh, verify-payments.mjs
 ├── docs/                         # requirements, compliance matrix, git commit tracker
 ├── .env.example
 └── package.json

@@ -45,7 +45,7 @@ Section codes mirror the assignment's own headings, so traceability is direct.
 | Total assignment line items captured | **71** |
 | Mandatory (`MVP`) | **60** |
 | Optional (distinction) | **3** |
-| Deferred (payment + AI) | **8** |
+| Deferred (AI only — Stripe payments implemented) | **4** |
 
 No mandatory requirement is silently omitted. Items that cannot be fully satisfied by code alone
 (deployment, submission links, commit counts) are marked with their evidence source.
@@ -138,7 +138,7 @@ Still open: `Q-07`, `Q-10`, `Q-11`, `Q-12`, `Q-14`, `Q-16` — see `03-functiona
 | ID | Assignment requirement | Functional requirement | Module | Priority | Status | Verification |
 | --- | --- | --- | --- | --- | --- | --- |
 | `D-1.1` | My Appointments: upcoming + completed, status badges (Pending/Confirmed/Completed/Cancelled) | `FR-DP-01`, `FR-DP-02`, `FR-APPT-11` | `DASH-PAT`, `APPT` | Mandatory | Not Started | Book → badge transitions; patient sees only own rows |
-| `D-1.2` | Payment History: transaction records, download receipts | `FR-DP-07` | `DASH-PAT`, `PAY` | **Deferred** | Deferred | **`Q-06`/`Q-08` resolved:** empty state + "payment analytics unavailable until payment integration" — zero recorded, never fabricated |
+| `D-1.2` | Payment History: transaction records, download receipts | `FR-DP-07` | `DASH-PAT`, `PAY` | Mandatory | **Implemented** | `/dashboard/patient/payments` lists every transaction attempt (pending, paid, failed, cancelled, expired, refunded) with a printable receipt at `/dashboard/patient/payments/[id]` |
 | `D-1.3` | Cancel pending appointment with real-time backend update | `FR-DP-03`, `FR-APPT-06` | `DASH-PAT`, `APPT` | Mandatory | Not Started | Cancel → status changes and slot is released (`BR-45`) |
 
 ### 5.2 `D-2` Operator dashboard — `/dashboard/operator`
@@ -147,32 +147,39 @@ Still open: `Q-07`, `Q-10`, `Q-11`, `Q-12`, `Q-14`, `Q-16` — see `03-functiona
 | --- | --- | --- | --- | --- | --- | --- |
 | `D-2.1` | Create/edit/remove slots; prevent multiple slots at the same time; fields date, start/end, fee, mode; doctorId, clinic affiliation, doctor name injected from session | `FR-SLOT-01`…`FR-SLOT-11`, `CH-2` | `SLOT` | Mandatory | Not Started | Overlap attempt → `409`; tampered `doctorId` in body ignored (`FR-SLOT-03`) |
 | `D-2.2` | My Patients Queue: patient lists, medical history/symptom logs, mark attendance, Pending→In-Progress→Completed, digital prescriptions, downloadable consultation notes | `FR-DO-02`…`FR-DO-06`, `FR-REC-02`…`FR-REC-04` | `DASH-OP`, `RECORD` | Mandatory | Not Started | Status transitions enforced; unauthorised record read → `403`. **`Q-05` resolved: clinic sees scheduling/appointment data only — clinical records are doctor-and-patient only** |
-| `D-2.3` | Analytics & Earnings: aggregation of total appointments, revenue, patient feedback scores | `FR-DO-07`, `CH-1` | `ANALYTICS` | Mandatory | Not Started | `GET /api/analytics/operator` returns pipeline output. **`Q-08` resolved: revenue shows the actual recorded total (`0` today) labelled "unavailable until payment integration"** |
+| `D-2.3` | Analytics & Earnings: aggregation of total appointments, revenue, patient feedback scores | `FR-DO-07`, `CH-1` | `ANALYTICS` | Mandatory | **Implemented** | `GET /api/analytics/operator` returns pipeline output with real revenue from `PAID` appointments verified by Stripe webhook; refunded, failed, pending and cancelled payments excluded |
 
 ### 5.3 `D-3` Admin dashboard — `/dashboard/admin`
 
 | ID | Assignment requirement | Functional requirement | Module | Priority | Status | Verification |
 | --- | --- | --- | --- | --- | --- | --- |
 | `D-3.1` | Doctor verification & management: review pending, inspect licence documents, approve/reject, toggle badges, suspend/reactivate, manage user roles | `FR-DA-01`…`FR-DA-07`, `FR-DOC-06`, `FR-DOC-07` | `DASH-ADMIN`, `DOCTOR` | Mandatory | Not Started | Non-admin → `403`; approve → doctor becomes bookable + badged |
-| `D-3.2` | Global overview: total revenue, total users, active appointments, top specialties | `FR-DA-08`, `FR-AN-06` | `DASH-ADMIN`, `ANALYTICS` | Mandatory | Not Started | Aggregation matches seeded data. **`Q-08` resolved:** revenue reports recorded total (`0`) with an explicit availability notice |
-| `D-3.3` | Transaction audit of payments via SSLCommerz/Stripe | `FR-DA-10` | `DASH-ADMIN`, `PAY` | **Deferred** | Deferred | Reserved read-only view; zero records until `PY*`, labelled unavailable (`Q-06`, `Q-08`) |
+| `D-3.2` | Global overview: total revenue, total users, active appointments, top specialties | `FR-DA-08`, `FR-AN-06` | `DASH-ADMIN`, `ANALYTICS` | Mandatory | **Implemented** | Aggregation matches live data; revenue is the verified sum of `PAID` appointments (Stripe webhook confirmed) |
+| `D-3.3` | Transaction audit of payments via SSLCommerz/Stripe | `FR-DA-10` | `DASH-ADMIN`, `PAY` | Mandatory | **Implemented** | `/dashboard/admin/payments` + `GET /api/payments/admin` show every Stripe transaction with status, amounts, references, timestamps and refund-required flags |
 
 ---
 
-## 6. Payment integration — **DEFERRED**
+## 6. Payment integration — **IMPLEMENTED (Stripe)**
 
-Excluded from this build phase by stakeholder decision. Architecture and env slots are reserved
-(`03-functional-requirements.md` §2.19) so it can be added without restructuring.
+Stripe-hosted Checkout is implemented end-to-end on the Express API and Next.js client (SSLCommerz
+was not used). The API owns the Stripe secret key, webhook signing secret, amount calculation
+(derived from the server-side appointment fee) and payment persistence; the frontend only redirects
+to the Stripe-hosted Checkout URL and displays API-verified status.
 
-| ID | Assignment requirement | Reserved contract | Priority | Status |
+| ID | Assignment requirement | Implementation | Priority | Status |
 | --- | --- | --- | --- | --- |
-| `PY-1` | Secure gateway connection confirming bookings (SSLCommerz recommended / Stripe) | `payments` collection, `/api/payments/*` route slot | **Deferred** | Deferred |
-| `PY-2` | Sandbox configuration on Express + Next.js | `SSLCOMMERZ_*` / `STRIPE_*` keys in `.env.example` | **Deferred** | Deferred |
-| `PY-3` | Handle `/success`, `/fail`, `/cancel` redirects | Frontend route slots `/payment/{success,fail,cancel}` | **Deferred** | Deferred |
-| `PY-4` | Persist transaction ID, booking reference, status (Paid/Unpaid), timestamp | `Payment` schema fields defined now, unpopulated | **Deferred** | Deferred |
+| `PY-1` | Secure gateway connection confirming bookings (Stripe) | `POST /api/payments/checkout` creates/resumes one open Stripe Checkout Session per appointment; ownership, role, status and amount are verified server-side. Payment state changes only from signature-verified webhooks at `POST /api/webhooks/stripe` | Mandatory | **Implemented** |
+| `PY-2` | Sandbox configuration on Express + Next.js | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENT_CURRENCY`, `PAYMENT_FEE_CURRENCY`, `PAYMENT_FX_RATE` documented in backend `.env.example`; `.env.example` contains names only; frontend holds no Stripe secrets | Mandatory | **Implemented** |
+| `PY-3` | Handle `/success`, `/fail`, `/cancel` redirects | `/payment/success` polls API status (never marks paid from redirect), `/payment/cancel` handles Stripe `cancel_url`, `/payment/fail` shows the webhook-recorded failure reason and retry path | Mandatory | **Implemented** |
+| `PY-4` | Persist transaction ID, booking reference, status (Paid/Unpaid), timestamp | `payments` collection stores Stripe Session/PaymentIntent ids, booking reference, appointment/patient snapshots, fee & charge amounts, currencies, transaction status (`PENDING`/`PAID`/`FAILED`/`CANCELLED`/`EXPIRED`/`REFUNDED`), timestamps and failure reason; appointments mirror `paymentStatus`, `amountPaid`, `paymentReference`, `paidAt`. Stripe event ids are unique (`paymentWebhookEvents`) for idempotency | Mandatory | **Implemented** |
 
-**Consequence while deferred:** no booking is presented as payment-confirmed (`BR-40`), and no revenue
-figure is fabricated. `CH-1`/`D-2.3`/`D-3.2` return `0` (`Q-08`).
+**Integrity guarantees:** amount comes from the appointment record (client body accepts only
+`appointmentId`; extra fields are rejected with `400`); webhook signatures are verified on the raw
+request body; duplicate event deliveries are idempotent; one open payment per appointment is
+enforced by a unique partial index; cancelled appointments cancel/expire open checkout sessions and
+a late successful payment is auto-refunded via Stripe and recorded as `REFUNDED`; analytics use
+only verified `PAID` appointments. Covered by `npm run verify:payments` (142 assertions) and the
+frontend E2E flow.
 
 ---
 
@@ -218,7 +225,7 @@ figure is fabricated. `CH-1`/`D-2.3`/`D-3.2` return `0` (`Q-08`).
 | `ST-4` | BetterAuth with MongoDB adapter (or JWT) | Adopted — Better Auth 1.7 + `@better-auth/mongo-adapter` | Existing |
 | `ST-5` | Express.js (Node.js) with modular pattern | Adopted — Express 5, single `index.ts` entry | Existing |
 | `ST-6` | MongoDB Atlas | Local MongoDB in dev; Atlas for deployment (`NFR-DEP-04`) | Partial |
-| `ST-7` | SSLCommerz Sandbox (recommended) / Stripe | **Deferred** | Deferred |
+| `ST-7` | SSLCommerz Sandbox (recommended) / Stripe | **Stripe implemented** — hosted Checkout + verified webhooks (SSLCommerz not used) | Implemented |
 | `ST-8` | Any AI SDK (Gemini/Vercel/OpenAI/Anthropic) | **Deferred** | Deferred |
 | `ST-9` | Vercel (frontend) & Render / Vercel (backend) | Planned | Not Started |
 
@@ -262,7 +269,7 @@ Repeated here because they are graded independently of features.
 | 2 | Google OAuth credentials absent from every env file | `AU-4`, `Q-03` | **Open — blocking** | Decision recorded (use Google). Needs `GOOGLE_CLIENT_ID`/`SECRET` and callback URI `http://localhost:5001/api/auth/callback/google` (prod: `<API_URL>/api/auth/callback/google`). |
 | 3 | Password rule mismatch (≥8/no-case vs brief) | `AU-5`, `Q-02` | **Resolved** | Follow the assignment: min 6 + ≥1 uppercase + ≥1 lowercase. Config edit at implementation. |
 | 4 | `CH-3` says JWT; project uses sessions | `AU-1`, `CH-3`, `Q-01` | **Resolved** | Better Auth JWT plugin: JWKS-verified JWT accepted alongside the cookie, one authorization layer. Design in `06-jwt-authentication-approach.md`. |
-| 5 | Revenue-dependent UI with payments deferred | `D-1.2`, `D-2.3`, `D-3.2`, `D-3.3`, `Q-08` | **Resolved** | Show the actual recorded total (`0`) plus an explicit "payment analytics unavailable until payment integration" notice. No fabrication. |
+| 5 | Revenue-dependent UI with payments deferred | `D-1.2`, `D-2.3`, `D-3.2`, `D-3.3`, `Q-08` | **Resolved** | Stripe payments implemented: payment history, receipts, transaction audit and revenue analytics are driven by verified payment records only (no fabricated figures). |
 | 6 | Clinic clinical-access conflict (`D-2.2` vs doc 02) | `Q-05` | **Resolved** | Restricted clinic access approved: scheduling/appointment operations only; no private clinical records by default. |
 | 7 | ImgBB key missing | `P-9`, `Q-04` | **Open — blocking** | Decision recorded (ImgBB). Needs `IMGBB_API_KEY`. |
 | 8 | UI component library unchosen | `ST-2`, `Q-15` | **Deferred** | Selection postponed to UI/UX planning. |

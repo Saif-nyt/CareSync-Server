@@ -2,7 +2,7 @@
 
 **Project:** CareSync — Assignment-10_CAT_0001
 **Requirement:** `M-1a` ≥ **20** meaningful commits on the **client** repo · `M-1b` ≥ **12** meaningful commits on the **server** repo
-**Last verified:** 2026-12-17
+**Last verified:** 2026-12-18
 
 > This file is itself introduced by a documentation commit. Its own hash is intentionally **not** recorded
 > here (that would be circular); find it with
@@ -35,17 +35,17 @@ Classification codes: **BE** = backend implementation · **FE** = frontend imple
 
 | Target | Required | Achieved | Remaining |
 | --- | --- | --- | --- |
-| Frontend implementation commits (`CareSync`) | 20 | **23** | **0** |
-| Backend implementation commits (`CareSync-Server`) | 12 | **13** | **0** |
-| Documentation commits (not counted) | — | 8 recorded + this commit | — |
+| Frontend implementation commits (`CareSync`) | 20 | **25** | **0** |
+| Backend implementation commits (`CareSync-Server`) | 12 | **15** | **0** |
+| Documentation commits (not counted) | — | 10 recorded + this commit | — |
 | Test/tooling commits (not counted) | — | 1 | — |
 | Scaffold commits (not counted) | — | 1 | — |
 
 **Status: both commit targets met and verified against `git log`.** All implementation phases in
 `docs/requirements/05-module-dependencies.md` §4 are delivered: public site, authentication and
 role dashboards, practitioner and clinic workflows, verification, records, reviews, analytics,
-admin operations and supporting hardening. Documentation and test-tooling commits are recorded
-honestly and excluded from both targets.
+admin operations, Stripe payments with verified webhooks and supporting hardening. Documentation
+and test-tooling commits are recorded honestly and excluded from both targets.
 
 ---
 
@@ -75,8 +75,10 @@ honestly and excluded from both targets.
 | 18 | `83ba135` | 2026-12-17 | `feat(reviews): add administrator moderation endpoints with audit trail` | **BE** | **Yes (12)** | `src/modules/admin/admin.routes.ts` review list/hide/restore routes, `src/modules/reviews/reviews.service.ts` admin listing, audit, script assertions |
 | 19 | `97dec48` | 2026-12-17 | `feat(clinics): add clinic profile module with admin verification` | **BE** | **Yes (13)** | `src/modules/clinics/*`, public directory/detail, owner profile upsert, admin clinic verification + audit, doctor affiliation listing, `index.ts` route wiring, account-status sync |
 | 20 | `e278e93` | 2026-12-17 | `docs: rewrite server README with features, setup, credentials and API reference` | DOC | No | `README.md` only — M-2 documentation |
+| 21 | `e7030d0` | 2026-12-18 | `feat(payments): add Stripe Checkout, verified webhooks and payment records` | **BE** | **Yes (14)** | `src/modules/payments/*` (schema, Stripe client, service, controller, routes, raw-body webhook route), `src/config/env.ts`, `src/db/{collections,indexes}.ts`, appointment payment fields + cancellation sync in `src/modules/appointments/*`, `index.ts` route/webhook wiring, `package.json` Stripe SDK |
+| 22 | `1779349` | 2026-12-18 | `feat(analytics): report webhook-verified Stripe revenue and verify payment lifecycle` | **BE** | **Yes (15)** | `src/modules/analytics/analytics.service.ts` verified revenue, `scripts/verify-payments.mjs` mock-Stripe + signed-webhook suite (142 assertions), `scripts/verify-api.sh` analytics assertion |
 
-**Backend achieved: 13**
+**Backend achieved: 15**
 
 Notes:
 - `ed3e9f4` is excluded because it contains no application code.
@@ -120,8 +122,11 @@ Notes:
 | 24 | `cd260d4` | 2026-12-17 | `feat(clinics): add public clinic directory and profile pages` | **FE** | **Yes (22)** | `app/clinics/**`, primary/footer navigation links in `data/site.ts` |
 | 25 | `ae760bb` | 2026-12-17 | `feat(layout): link navigation and sign-in to role dashboards` | **FE** | **Yes (23)** | `components/auth/auth-form.tsx`, `components/layout/{mobile-nav,user-menu}.tsx` |
 | 26 | `0ccc373` | 2026-12-17 | `docs: replace boilerplate README with CareSync setup, credentials and features` | DOC | No | `README.md` only — M-2 documentation |
+| 27 | `296173d` | 2026-12-18 | `feat(payments): integrate Stripe Checkout into booking and result pages` | **FE** | **Yes (24)** | `app/checkout/*`, `components/checkout/*`, `components/payments/*`, `app/payment/{success,fail,cancel}/*`, booking panel redirect, `lib/{api,endpoints,payment-status}.ts`, remove mock checkout + unused Stripe deps |
+| 28 | `4e89a4f` | 2026-12-18 | `feat(dashboard): add payment history, receipts, audit and verified revenue` | **FE** | **Yes (25)** | patient payments + printable receipt pages/components, appointment payment badges/actions, admin transaction audit, verified revenue panels, public payment copy, print CSS, nav entries |
+| 29 | `1683dd0` | 2026-12-18 | `docs: document Stripe payment flow, routes and environment setup` | DOC | No | `README.md` only |
 
-**Frontend achieved: 23**
+**Frontend achieved: 25**
 
 Notes:
 - Placeholder data files added in `c7d5c64` were removed in `8260729`; no placeholder doctors,
@@ -143,12 +148,14 @@ commits are assigned to exactly one group below; totals match §2 and §3–§4.
 | Reference data, discovery, clinics & public site | `ff62251`, `97dec48` (**2**) | `8d87782`, `8fa30ed`, `ef653cb`, `7aa4f13`, `c8fa9dd`, `8260729`, `cd260d4` (**7**) |
 | Slots, appointments, records, reviews & analytics | `fb9a7b8`, `78a8499`, `85306f4`, `83ba135` (**4**) | `c869fcc`, `fa2b506`, `84537d9`, `e72d553`, `16a6b0b`, `542df77` (**6**) |
 | Admin, verification & clinic operations | `5b4692a`, `87a8289`, `05e1113` (**3**) | `da7dd18`, `854cef9`, `eb9f777`, `7c9da48`, `67ca278`, `ae760bb` (**6**) |
-| **Delivered implementation commits** | **13** | **23** |
+| Stripe payments, verified webhooks & revenue analytics | `e7030d0`, `1779349` (**2**) | `296173d`, `4e89a4f` (**2**) |
+| **Delivered implementation commits** | **15** | **25** |
 | **Target** | **12** | **20** |
-| **Headroom** | **+1** | **+3** |
+| **Headroom** | **+3** | **+5** |
 
 Separate non-counted classes: **DOC** — `ed3e9f4`, `0b51b7d`, `d173f96`, `5577993`, `ef4bc93`,
-`e278e93` (backend), `92b6e07`, `0ccc373` (frontend), plus this tracker commit; **TEST** —
+`e278e93`, plus the Stripe payment docs commit (backend, recorded below without its own circular
+hash) and `1683dd0` (frontend), `92b6e07`, `0ccc373` (frontend), plus this tracker commit; **TEST** —
 `325fc7e` (backend script only); **SCAFFOLD** — `8720694` (frontend boilerplate).
 
 ---
