@@ -7,8 +7,10 @@
  *  - A patient can only pay for their own appointment.
  *  - One open (PENDING) Checkout Session per appointment is enforced by a
  *    unique partial index, so duplicate attempts reuse the open session.
- *  - Only a signature-verified Stripe webhook can move a payment to PAID /
- *    REFUNDED / FAILED / EXPIRED. Redirect pages never mark anything paid.
+ *  - Payment state changes are driven by signature-verified Stripe webhooks.
+ *    As a server-side safety net, the API may query Stripe directly with the
+ *    secret key to reconcile a pending Checkout Session (never from redirect
+ *    URL/client data). Redirect pages alone never mark anything paid.
  *  - Webhook processing is idempotent via the Stripe event id ledger and
  *    conditional atomic state transitions.
  */
@@ -79,7 +81,12 @@ function delay(ms: number): Promise<void> {
 
 /** Strips internal fields (checkout URL, raw event ids) from a payment document. */
 export function toPaymentView(doc: PaymentDocument): PaymentView {
-  const { checkoutUrl: _checkoutUrl, eventIds: _eventIds, ...view } = doc;
+  const {
+    checkoutUrl: _checkoutUrl,
+    eventIds: _eventIds,
+    lastStripeSyncAt: _lastStripeSyncAt,
+    ...view
+  } = doc;
   return view;
 }
 
@@ -1092,6 +1099,61 @@ export async function processStripeWebhookEvent(event: Stripe.Event): Promise<We
 }
 
 /* -------------------------------------------------------------------------- */
+/* Stripe session reconciliation safety net                                  */
+/* -------------------------------------------------------------------------- */
+
+const STRIPE_SYNC_THROTTLE_MS = 3000;
+
+/**
+ * Server-side Stripe verification fallback.
+ *
+ * If a valid webhook is delayed or temporarily misrouted, the payment-status
+ * polling endpoint can ask Stripe directly (authenticated with the server's
+ * secret key) whether the linked Checkout Session is paid and complete. The
+ * same amount/currency/appointment safeguards as the webhook handler apply.
+ * This never reads the browser's success URL or client-supplied state.
+ */
+async function reconcilePendingPaymentWithStripe(
+  payment: PaymentDocument,
+): Promise<PaymentDocument | null> {
+  if (payment.status !== 'PENDING' || !payment.stripeSessionId || !env.stripeEnabled) return null;
+
+  const now = new Date();
+  if (
+    payment.lastStripeSyncAt &&
+    now.getTime() - payment.lastStripeSyncAt.getTime() < STRIPE_SYNC_THROTTLE_MS
+  ) {
+    return null;
+  }
+
+  await paymentsCollection().updateOne(
+    { _id: payment._id, status: 'PENDING' },
+    { $set: { lastStripeSyncAt: now } },
+  );
+
+  try {
+    const stripe = getStripeClient();
+    const session = await stripe.checkout.sessions.retrieve(payment.stripeSessionId);
+
+    if (
+      session.id === payment.stripeSessionId &&
+      session.status === 'complete' &&
+      session.payment_status === 'paid'
+    ) {
+      await handleCheckoutSessionCompleted(`stripe-sync:${session.id}`, session);
+    }
+
+    return await paymentsCollection().findOne({ _id: payment._id });
+  } catch (error) {
+    logger.warn(
+      `Stripe session reconciliation failed for payment ${payment._id}`,
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Queries                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -1180,6 +1242,13 @@ export async function listPaymentsForAppointment(
   const allowed = await canViewAppointmentPayments(appointment, actor);
   if (!allowed) throw ApiError.notFound('Appointment not found.');
 
+  const pending = await paymentsCollection()
+    .find({ appointmentId, status: 'PENDING', stripeSessionId: { $exists: true } })
+    .toArray();
+  for (const payment of pending) {
+    await reconcilePendingPaymentWithStripe(payment);
+  }
+
   const docs = await paymentsCollection()
     .find({ appointmentId })
     .sort({ createdAt: -1 })
@@ -1242,6 +1311,11 @@ export async function getPaymentById(id: string, actor: Actor): Promise<PaymentV
   }
 
   if (!allowed) throw ApiError.notFound('Payment not found.');
+
+  if (payment.status === 'PENDING') {
+    const refreshed = await reconcilePendingPaymentWithStripe(payment);
+    if (refreshed) return toPaymentView(refreshed);
+  }
 
   return toPaymentView(payment);
 }

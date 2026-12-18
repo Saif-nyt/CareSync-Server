@@ -47,6 +47,8 @@ export interface PaymentDocument {
   sessionExpiresAt?: Date;
   /** Stripe event ids that updated this payment (audit trail). */
   eventIds?: string[];
+  /** Last server-side Stripe session reconciliation attempt (throttle/audit). */
+  lastStripeSyncAt?: Date | null;
 
   paidAt?: Date | null;
   failedAt?: Date | null;
@@ -64,7 +66,7 @@ export interface PaymentDocument {
 }
 
 /** Payment shape returned to clients — internal checkout URL and raw events removed. */
-export type PaymentView = Omit<PaymentDocument, 'checkoutUrl' | 'eventIds'>;
+export type PaymentView = Omit<PaymentDocument, 'checkoutUrl' | 'eventIds' | 'lastStripeSyncAt'>;
 
 /** Webhook idempotency ledger: `_id` is the Stripe event id. */
 export interface PaymentWebhookEventDocument {
