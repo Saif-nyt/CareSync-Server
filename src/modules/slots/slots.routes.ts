@@ -1,6 +1,6 @@
 import { Router } from 'express';
 
-import { requireAuth, requireRole, validate } from '../../middlewares/index.js';
+import { optionalAuth, requireAuth, requireRole, validate } from '../../middlewares/index.js';
 import { asyncHandler } from '../../utils/index.js';
 import {
   createSlotController,
@@ -12,7 +12,7 @@ import { createSlotSchema, slotQuerySchema, updateSlotSchema } from './slots.sch
 
 export const slotRoutes: Router = Router();
 
-slotRoutes.get('/', validate({ query: slotQuerySchema }), asyncHandler(getSlots));
+slotRoutes.get('/', optionalAuth, validate({ query: slotQuerySchema }), asyncHandler(getSlots));
 slotRoutes.get('/doctor/:doctorId', validate({ query: slotQuerySchema }), asyncHandler(getSlots));
 
 slotRoutes.post(

@@ -30,6 +30,8 @@ import { connectDatabase, disconnectDatabase, env } from '../src/config/index.js
 import { COLLECTIONS, db, users } from '../src/db/collections.js';
 import { ensureIndexes } from '../src/db/indexes.js';
 import { CURATED_FIXTURE_SOURCE, type DoctorDocument } from '../src/modules/doctors/index.js';
+import type { SlotDocument } from '../src/modules/slots/index.js';
+import { combineDateTime, formatPracticeDate, PRACTICE_TIME_ZONE } from '../src/modules/slots/slots.schema.js';
 import { newId } from '../src/utils/index.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,6 +68,30 @@ const doctorSeedSchema = z.object({
 });
 
 type DoctorSeed = z.infer<typeof doctorSeedSchema>;
+
+const SLOT_DURATION_MINUTES = 30;
+const SLOT_AVAILABILITY_DAYS = 7;
+const SLOT_SCHEDULES: ReadonlyArray<ReadonlyArray<string>> = [
+  ['09:00', '10:00', '11:00'],
+  ['16:00', '17:00', '18:00'],
+  ['10:00', '11:00', '12:00'],
+  ['15:00', '16:00', '17:00'],
+];
+// Bangladesh working week: Sunday–Thursday (Friday/Saturday weekend).
+const WEEKEND_DAYS = new Set([5, 6]);
+
+/** Next `count` working dates (YYYY-MM-DD) in the practice timezone, starting tomorrow. */
+function upcomingPracticeDates(from: Date, count: number): string[] {
+  const [year = 1970, month = 1, day = 1] = formatPracticeDate(from).split('-').map(Number);
+  const anchor = Date.UTC(year, month - 1, day);
+  const dates: string[] = [];
+  for (let offset = 1; dates.length < count && offset <= count + 30; offset += 1) {
+    const candidate = new Date(anchor + offset * 86_400_000);
+    if (WEEKEND_DAYS.has(candidate.getUTCDay())) continue;
+    dates.push(candidate.toISOString().slice(0, 10));
+  }
+  return dates;
+}
 
 function fixtureEmail(index: number): string {
   // Reserved, non-deliverable fixture domain — cannot collide with real users.
@@ -156,13 +182,16 @@ async function main(): Promise<void> {
     COLLECTIONS.reviews,
     COLLECTIONS.records,
     COLLECTIONS.payments,
-    COLLECTIONS.slots,
   ] as const;
   const beforeRelations = Object.fromEntries(
     await Promise.all(
       relationCollections.map(async (name) => [name, await database.collection(name).countDocuments()]),
     ),
   );
+  const slotsCollection = database.collection<SlotDocument>(COLLECTIONS.slots);
+  const beforeSlotIds = (
+    await slotsCollection.find({}, { projection: { _id: 1 } }).toArray()
+  ).map((slot) => String(slot._id));
 
   let usersCreated = 0;
   let usersExisting = 0;
@@ -299,10 +328,77 @@ async function main(): Promise<void> {
     }
   }
 
-  // Verification summary
   const seededDoctors = await doctors
     .find({ registrationNumber: { $regex: /^BMDC-TEST-\d+$/ } })
     .toArray();
+  const seededDoctorByRegistration = new Map(
+    seededDoctors.map((doctor) => [doctor.registrationNumber, doctor]),
+  );
+
+  // Idempotent test availability: every curated fixture doctor gets multiple
+  // future, non-overlapping 30-minute slots across the upcoming working week.
+  // Existing slots (including BOOKED ones) are never overwritten or released.
+  let slotsPlanned = 0;
+  let slotsCreated = 0;
+  let slotsExisting = 0;
+  const availabilityDates = upcomingPracticeDates(new Date(), SLOT_AVAILABILITY_DAYS);
+
+  for (let index = 0; index < dataset.length; index += 1) {
+    const record = dataset[index]!;
+    const doctor = seededDoctorByRegistration.get(record.registrationNumber);
+    if (
+      !doctor ||
+      doctor.isTestFixture !== true ||
+      doctor.fixtureSource !== CURATED_FIXTURE_SOURCE ||
+      doctor.modes.length === 0
+    ) {
+      continue;
+    }
+
+    const schedule = SLOT_SCHEDULES[index % SLOT_SCHEDULES.length]!;
+    for (let dayIndex = 0; dayIndex < availabilityDates.length; dayIndex += 1) {
+      const date = availabilityDates[dayIndex]!;
+      for (let slotIndex = 0; slotIndex < schedule.length; slotIndex += 1) {
+        const startAt = combineDateTime(date, schedule[slotIndex]!);
+        if (startAt.getTime() <= Date.now()) continue;
+        const endAt = new Date(startAt.getTime() + SLOT_DURATION_MINUTES * 60_000);
+        const mode = doctor.modes[(dayIndex + slotIndex) % doctor.modes.length] ?? 'ONLINE';
+
+        if (!APPLY) {
+          slotsPlanned += 1;
+          continue;
+        }
+
+        const now = new Date();
+        const result = await slotsCollection.updateOne(
+          { doctorId: doctor._id, startAt },
+          {
+            $setOnInsert: {
+              _id: newId(),
+              doctorId: doctor._id,
+              doctorUserId: doctor.userId,
+              doctorName: doctor.name,
+              clinicId: doctor.clinicId ?? null,
+              departmentSlug: doctor.departmentSlug,
+              startAt,
+              endAt,
+              fee: doctor.consultationFee,
+              mode,
+              status: 'AVAILABLE',
+              fixtureSource: CURATED_FIXTURE_SOURCE,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          { upsert: true },
+        );
+        if (result.upsertedCount > 0) slotsCreated += 1;
+        else slotsExisting += 1;
+      }
+    }
+  }
+
+  // Verification summary
   const linkedUserOids = seededDoctors
     .map((d) => (ObjectId.isValid(String(d.userId)) ? new ObjectId(String(d.userId)) : null))
     .filter((id): id is ObjectId => id !== null);
@@ -355,7 +451,55 @@ async function main(): Promise<void> {
       relationCollections.map(async (name) => [name, await database.collection(name).countDocuments()]),
     ),
   );
-  const relationsPreserved = JSON.stringify(beforeRelations) === JSON.stringify(afterRelations);
+  const existingSlotsPreserved =
+    beforeSlotIds.length === 0 ||
+    (await slotsCollection.countDocuments({ _id: { $in: beforeSlotIds } })) === beforeSlotIds.length;
+  const relationsPreserved =
+    JSON.stringify(beforeRelations) === JSON.stringify(afterRelations) && existingSlotsPreserved;
+
+  const seededDoctorIds = seededDoctors.map((doctor) => doctor._id);
+  const seededDoctorById = new Map(seededDoctors.map((doctor) => [doctor._id, doctor]));
+  const seededFixtureSlots = await slotsCollection
+    .find({ doctorId: { $in: seededDoctorIds } })
+    .sort({ startAt: 1 })
+    .toArray();
+  const now = new Date();
+  const futureAvailableSlots = seededFixtureSlots.filter(
+    (slot) => slot.startAt.getTime() > now.getTime() && slot.status === 'AVAILABLE',
+  );
+  const futureSlotsByDoctor = new Map<string, SlotDocument[]>();
+  for (const slot of futureAvailableSlots) {
+    const list = futureSlotsByDoctor.get(slot.doctorId) ?? [];
+    list.push(slot);
+    futureSlotsByDoctor.set(slot.doctorId, list);
+  }
+  const futureCountsPerDoctor = seededDoctors.map(
+    (doctor) => futureSlotsByDoctor.get(doctor._id)?.length ?? 0,
+  );
+  const overlappingFutureSlots = [...futureSlotsByDoctor.values()].reduce((total, slots) => {
+    const sorted = [...slots].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+    return (
+      total +
+      sorted.filter((slot, index) => index > 0 && slot.startAt.getTime() < sorted[index - 1]!.endAt.getTime())
+        .length
+    );
+  }, 0);
+  const validSlotLinks = seededFixtureSlots.filter((slot) => {
+    const doctor = seededDoctorById.get(slot.doctorId);
+    if (!doctor) return false;
+    const durationMinutes = (slot.endAt.getTime() - slot.startAt.getTime()) / 60_000;
+    return (
+      slot.doctorUserId === doctor.userId &&
+      slot.doctorName === doctor.name &&
+      slot.departmentSlug === doctor.departmentSlug &&
+      slot.fee === doctor.consultationFee &&
+      doctor.modes.includes(slot.mode) &&
+      slot.endAt.getTime() > slot.startAt.getTime() &&
+      durationMinutes === SLOT_DURATION_MINUTES &&
+      slot.fixtureSource === CURATED_FIXTURE_SOURCE &&
+      slot.status === 'AVAILABLE'
+    );
+  }).length;
 
   const summary = {
     mode: APPLY ? 'apply' : 'dry-run',
@@ -369,6 +513,24 @@ async function main(): Promise<void> {
     failed: failures.length,
     failures: failures.slice(0, 10),
     departmentMapping,
+    availability: {
+      timezone: PRACTICE_TIME_ZONE,
+      plannedSlots: slotsPlanned,
+      slotsCreated,
+      slotsExisting,
+      slotDurationMinutes: SLOT_DURATION_MINUTES,
+      upcomingWorkingDates: availabilityDates,
+      fixtureSlotsTotal: seededFixtureSlots.length,
+      futureAvailableSlots: futureAvailableSlots.length,
+      doctorsWithFutureAvailableSlots: futureSlotsByDoctor.size,
+      minFutureSlotsPerDoctor: futureCountsPerDoctor.length ? Math.min(...futureCountsPerDoctor) : 0,
+      maxFutureSlotsPerDoctor: futureCountsPerDoctor.length ? Math.max(...futureCountsPerDoctor) : 0,
+      validSlotLinks,
+      overlappingFutureSlots,
+      existingSlotsPreserved,
+      slotCountBefore: beforeSlotIds.length,
+      slotCountAfter: await slotsCollection.countDocuments(),
+    },
     verification: {
       seededDoctorProfiles: seededDoctors.length,
       seededFixtureUsers: seededUsers.length,

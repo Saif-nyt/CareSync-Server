@@ -418,6 +418,20 @@ export async function searchDoctors(query: DoctorSearchQuery): Promise<Paginated
   return paginate(items, query.page, query.limit, total);
 }
 
+/**
+ * Publicly eligible doctor ids. Used by public availability listings that have
+ * no specific doctor in the URL so hidden/fixture providers never leak slots.
+ */
+export async function listPublicDoctorIds(): Promise<string[]> {
+  const rows = await collection()
+    .aggregate<{ _id: string }>([
+      ...publicDoctorStages(publicBaseMatch(), { _id: 1 }),
+      { $project: { _id: 1 } },
+    ])
+    .toArray();
+  return rows.map((row) => row._id);
+}
+
 /** Featured rail for the homepage — verified, eligible, highest rated. */
 export async function getFeaturedDoctors(limit = 4): Promise<DoctorListItem[]> {
   const page = await searchDoctors({

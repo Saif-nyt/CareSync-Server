@@ -141,6 +141,48 @@ async function getJson(pathname) {
   return { status: res.status, json, text };
 }
 
+function makeClient() {
+  const cookies = new Map();
+  const client = async (method, pathname, options = {}) => {
+    const headers = { Origin: ORIGIN, ...(options.headers ?? {}) };
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (cookies.size > 0) {
+      headers.Cookie = [...cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+    }
+    const res = await fetch(`${BASE}${pathname}`, {
+      method,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    for (const raw of res.headers.getSetCookie?.() ?? []) {
+      const pair = raw.split(';')[0];
+      const idx = pair.indexOf('=');
+      if (idx > 0) cookies.set(pair.slice(0, idx), pair.slice(idx + 1));
+    }
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {}
+    return { status: res.status, json, text };
+  };
+  return client;
+}
+
+function dhakaDateParts(date) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type) => parts.find((part) => part.type === type)?.value ?? '00';
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}` };
+}
+
 async function search(query = '') {
   const res = await getJson(`/api/doctors/search${query ? `?${query}` : ''}`);
   if (res.status !== 200) throw new Error(`Search failed: ${res.status} ${res.text}`);
@@ -279,6 +321,7 @@ async function main() {
   const afterRun1 = {
     users: await db.collection('user').countDocuments(),
     doctors: await db.collection('doctors').countDocuments(),
+    slots: await db.collection('slots').countDocuments(),
   };
   const seededDoctors = await db
     .collection('doctors')
@@ -331,6 +374,58 @@ async function main() {
   check('all 50 VERIFIED + ACTIVE', verifiedActive, 50);
   check('all 50 complete for public visibility rules', complete, 50);
 
+  section('Generated availability slots');
+  const seededSlots = await db
+    .collection('slots')
+    .find({ doctorId: { $in: seededDoctors.map((d) => d._id) } })
+    .sort({ startAt: 1 })
+    .toArray();
+  const seededSlotsByDoctor = new Map();
+  for (const slot of seededSlots) {
+    const list = seededSlotsByDoctor.get(slot.doctorId) ?? [];
+    list.push(slot);
+    seededSlotsByDoctor.set(slot.doctorId, list);
+  }
+  const futureSlots = seededSlots.filter((slot) => slot.startAt > new Date() && slot.status === 'AVAILABLE');
+  const countsPerDoctor = seededDoctors.map((d) => (seededSlotsByDoctor.get(d._id) ?? []).length);
+  const doctorById = new Map(seededDoctors.map((d) => [d._id, d]));
+  const validSlotRefs = seededSlots.filter((slot) => {
+    const doctor = doctorById.get(slot.doctorId);
+    if (!doctor) return false;
+    return (
+      slot.doctorUserId === doctor.userId &&
+      slot.doctorName === doctor.name &&
+      slot.departmentSlug === doctor.departmentSlug &&
+      slot.fee === doctor.consultationFee &&
+      doctor.modes.includes(slot.mode) &&
+      slot.fixtureSource === CURATED_SOURCE &&
+      slot.status === 'AVAILABLE' &&
+      slot.endAt - slot.startAt === 30 * 60_000
+    );
+  }).length;
+  const overlappingSlots = [...seededSlotsByDoctor.values()].reduce((total, slots) => {
+    const sorted = [...slots].sort((a, b) => a.startAt - b.startAt);
+    return total + sorted.filter((slot, index) => index > 0 && slot.startAt < sorted[index - 1].endAt).length;
+  }, 0);
+  const duplicateStarts = [...seededSlotsByDoctor.values()].reduce((total, slots) => {
+    const unique = new Set(slots.map((slot) => slot.startAt.getTime()));
+    return total + (slots.length - unique.size);
+  }, 0);
+  const timezoneTimes = new Set(
+    seededSlots.map((slot) => dhakaDateParts(slot.startAt).time),
+  );
+  const validDhakaTimes = [...timezoneTimes].every((t) => {
+    const [h, m] = t.split(':').map(Number);
+    return m === 0 && ((h >= 9 && h <= 12) || (h >= 15 && h <= 18));
+  });
+  check('1050 fixture slots generated (21 per doctor)', seededSlots.length, 1050);
+  check('every fixture doctor has 21 slots', [Math.min(...countsPerDoctor), Math.max(...countsPerDoctor)], [21, 21]);
+  check('all fixture slots are future and AVAILABLE', futureSlots.length, 1050);
+  check('all fixture slots have valid doctor/user/department/fee/mode links', validSlotRefs, 1050);
+  check('no overlapping fixture slots', overlappingSlots, 0);
+  check('no duplicate fixture slot start times', duplicateStarts, 0);
+  check('fixture slots use Dhaka practice working-hour wall times', [validDhakaTimes, timezoneTimes.size], [true, 8]);
+
   section('Existing data preserved and real profiles untouched');
   const allRelationsAfter1 = Object.fromEntries(
     await Promise.all(
@@ -340,7 +435,18 @@ async function main() {
       ]),
     ),
   );
-  check('relation counts preserved after run 1', allRelationsAfter1, relationCountsBefore);
+  const nonSlotRelationsAfter1 = Object.fromEntries(
+    Object.entries(allRelationsAfter1).filter(([name]) => name !== 'slots'),
+  );
+  const nonSlotRelationsBefore = Object.fromEntries(
+    Object.entries(relationCountsBefore).filter(([name]) => name !== 'slots'),
+  );
+  check('non-slot relation counts preserved after run 1', nonSlotRelationsAfter1, nonSlotRelationsBefore);
+  check(
+    'existing slots preserved and fixture slots added',
+    allRelationsAfter1.slots,
+    relationCountsBefore.slots + 1050,
+  );
   for (const [name, id] of Object.entries(sentinelIds)) {
     check(`sentinel ${name} still present`, Boolean(await db.collection(name).findOne({ _id: id })), true);
   }
@@ -355,12 +461,15 @@ async function main() {
   const afterRun2 = {
     users: await db.collection('user').countDocuments(),
     doctors: await db.collection('doctors').countDocuments(),
+    slots: await db.collection('slots').countDocuments(),
   };
-  check('second run creates no duplicate users or profiles', afterRun2, afterRun1);
+  check('second run creates no duplicate users, profiles or slots', afterRun2, afterRun1);
   check('exactly 50 BMDC-TEST fixture profiles remain', await db.collection('doctors').countDocuments({ registrationNumber: { $regex: /^BMDC-TEST-\d+$/ } }), 50);
-  check('relation counts preserved after run 2', Object.fromEntries(
+  const relationsAfterRun2 = Object.fromEntries(
     await Promise.all(Object.keys(sentinelIds).map(async (name) => [name, await db.collection(name).countDocuments()])),
-  ), relationCountsBefore);
+  );
+  check('non-slot relation counts preserved after run 2', Object.fromEntries(Object.entries(relationsAfterRun2).filter(([name]) => name !== 'slots')), nonSlotRelationsBefore);
+  check('slot count unchanged by second seed run', relationsAfterRun2.slots, afterRun1.slots);
 
   section('Hidden by default in development when flag is off');
   await startApi(SCRATCH_URI, { NODE_ENV: 'development', INCLUDE_TEST_FIXTURES: 'false' });
@@ -369,6 +478,12 @@ async function main() {
   curatedDoctorId = seededDoctors[0]._id;
   curatedDoctorName = seededDoctors[0].name;
   check('direct profile hides fixture when flag off', (await getJson(`/api/doctors/${curatedDoctorId}`)).status, 404);
+  const hiddenSlots = await getJson(`/api/slots/doctor/${curatedDoctorId}`);
+  check('public availability hides fixture doctor slots when flag off', [hiddenSlots.status, hiddenSlots.json?.data?.items?.length], [200, 0]);
+  const hiddenGeneric = await getJson(`/api/slots?doctorId=${curatedDoctorId}`);
+  check('generic public slots endpoint hides fixture slots when flag off', [hiddenGeneric.status, hiddenGeneric.json?.data?.items?.length], [200, 0]);
+  const hiddenAll = await getJson('/api/slots?limit=200');
+  check('unscoped public slots listing hides fixture slots when flag off', [hiddenAll.status, hiddenAll.json?.data?.items?.length], [200, 0]);
   await stopApi();
 
   section('Development-only fixture visibility enabled');
@@ -399,14 +514,76 @@ async function main() {
     fixtureSource: 'e2e-automation',
   });
 
+  // Give the uncurated fixture a valid upcoming slot to prove it stays hidden too.
+  const hiddenFixtureSlotId = `hidden-fixture-slot-${STAMP}`;
+  await db.collection('slots').insertOne({
+    _id: hiddenFixtureSlotId,
+    doctorId: e2eDoctorId,
+    doctorUserId: e2eUserId.toString(),
+    doctorName: 'Dr E2E Hidden',
+    clinicId: null,
+    departmentSlug: seededDoctors[0].departmentSlug,
+    startAt: new Date(Date.now() + 7 * 86_400_000),
+    endAt: new Date(Date.now() + 7 * 86_400_000 + 30 * 60_000),
+    fee: 1500,
+    mode: 'ONLINE',
+    status: 'AVAILABLE',
+    fixtureSource: 'e2e-automation',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
   const visible = await search('limit=9&page=1');
   check('dev flag includes 50 curated fixtures', [visible.total, visible.totalPages, visible.items.length], [50, 6, 9]);
   const first = visible.items[0];
   check('public item strips fixture/internal fields', ['isTestFixture', 'fixtureSource', 'credentials', 'registrationNumber'].some((k) => k in first), false);
 
+  // Availability for five different fixture doctors.
+  const fiveDoctors = seededDoctors.slice(0, 5);
+  const availabilityByDoctor = new Map();
+  for (const doctor of fiveDoctors) {
+    const detail = await getJson(`/api/doctors/${doctor._id}`);
+    const availability = await getJson(`/api/slots/doctor/${doctor._id}`);
+    const items = availability.json?.data?.items ?? [];
+    availabilityByDoctor.set(doctor._id, items);
+    check(`detail + upcoming availability for ${doctor.name}`, [detail.status, detail.json?.data?.name, availability.status, items.length], [200, doctor.name, 200, 21]);
+  }
+  const sampleSlot = availabilityByDoctor.get(fiveDoctors[0]._id)[0];
+  check(
+    'public slot hides internal provider metadata',
+    ['doctorUserId', 'fixtureSource', 'createdAt', 'updatedAt'].some((key) => key in sampleSlot),
+    false,
+  );
+  const allAvailableSorted = [...availabilityByDoctor.values()].flat();
+  check(
+    'returned availability is AVAILABLE, upcoming and 30 minutes long in Dhaka hours',
+    allAvailableSorted.every((slot) => {
+      const start = new Date(slot.startAt);
+      const end = new Date(slot.endAt);
+      const { time } = dhakaDateParts(start);
+      const [hour, minute] = time.split(':').map(Number);
+      return (
+        slot.status === 'AVAILABLE' &&
+        start > new Date() &&
+        end - start === 30 * 60_000 &&
+        minute === 0 &&
+        ((hour >= 9 && hour <= 12) || (hour >= 15 && hour <= 18))
+      );
+    }),
+    true,
+  );
+  const genericDev = await getJson(`/api/slots?doctorId=${fiveDoctors[0]._id}`);
+  check(
+    'generic public slots endpoint matches doctor availability',
+    genericDev.json?.data?.items?.length,
+    21,
+  );
+
   const detail = await getJson(`/api/doctors/${curatedDoctorId}`);
   check('direct profile visible with dev flag', [detail.status, detail.json?.data?.name], [200, curatedDoctorName]);
   check('uncurated e2e fixture remains hidden even with dev flag', (await getJson(`/api/doctors/${e2eDoctorId}`)).status, 404);
+  const e2eSlots = await getJson(`/api/slots/doctor/${e2eDoctorId}`);
+  check('uncurated e2e fixture slots remain hidden even with dev flag', [e2eSlots.status, e2eSlots.json?.data?.items?.length], [200, 0]);
   const afterE2E = await search('limit=50&page=1');
   check('uncurated e2e fixture not counted in total', [afterE2E.total, afterE2E.items.some((i) => i._id === e2eDoctorId)], [50, false]);
 
@@ -439,6 +616,130 @@ async function main() {
   }
   check('pagination metadata accurate across all pages', pageTotalsOk, true);
   check('pagination covers all 50 fixtures once', [seen.size, [...seen].includes(e2eDoctorId)], [50, false]);
+
+  section('Booking journey, slot removal, double-booking and cancellation');
+  const patientA = makeClient();
+  const patientB = makeClient();
+  const signA = await patientA('POST', '/api/auth/sign-up/email', {
+    body: {
+      name: 'Fixture Journey A',
+      email: `fixture.patient.a.${STAMP}@example.com`,
+      password: 'Password123',
+      providerType: 'PATIENT',
+    },
+  });
+  const signB = await patientB('POST', '/api/auth/sign-up/email', {
+    body: {
+      name: 'Fixture Journey B',
+      email: `fixture.patient.b.${STAMP}@example.com`,
+      password: 'Password123',
+      providerType: 'PATIENT',
+    },
+  });
+  check('two patient accounts created for booking tests', [signA.status, signB.status], [200, 200]);
+
+  const bookedSlots = [];
+  for (let i = 0; i < fiveDoctors.length; i += 1) {
+    const doctor = fiveDoctors[i];
+    const slots = availabilityByDoctor.get(doctor._id);
+    const chosen = slots[i % slots.length];
+    bookedSlots.push({ doctor, chosen });
+
+    const booking = await patientA('POST', '/api/appointments', {
+      body: { slotId: chosen._id, mode: chosen.mode, reason: 'Availability integration test' },
+    });
+    check(`patient A books ${doctor.name} slot`, [booking.status, booking.json?.data?.slotId, booking.json?.data?.scheduledAt], [201, chosen._id, chosen.startAt]);
+
+    const afterBooking = await getJson(`/api/slots/doctor/${doctor._id}`);
+    const remaining = afterBooking.json?.data?.items ?? [];
+    check(
+      `${doctor.name} booked slot removed from public availability`,
+      [remaining.length, remaining.some((slot) => slot._id === chosen._id)],
+      [20, false],
+    );
+
+    const secondUser = await patientB('POST', '/api/appointments', {
+      body: { slotId: chosen._id },
+    });
+    const activeAppointments = await db.collection('appointments').countDocuments({
+      slotId: chosen._id,
+      status: { $in: ['PENDING', 'CONFIRMED', 'IN_PROGRESS'] },
+    });
+    check(
+      `second user cannot book ${doctor.name}'s slot`,
+      [secondUser.status, activeAppointments],
+      [409, 1],
+    );
+  }
+
+  // Expired / cancelled slots must never appear in public availability.
+  const expiredSlotId = `expired-slot-${STAMP}`;
+  await db.collection('slots').insertOne({
+    _id: expiredSlotId,
+    doctorId: fiveDoctors[0]._id,
+    doctorUserId: fiveDoctors[0].userId,
+    doctorName: fiveDoctors[0].name,
+    clinicId: null,
+    departmentSlug: fiveDoctors[0].departmentSlug,
+    startAt: new Date(Date.now() - 3_600_000),
+    endAt: new Date(Date.now() - 1_800_000),
+    fee: fiveDoctors[0].consultationFee,
+    mode: 'ONLINE',
+    status: 'AVAILABLE',
+    fixtureSource: CURATED_SOURCE,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const cancelledSlotId = `cancelled-slot-${STAMP}`;
+  const futureStart = new Date(Date.now() + 30 * 86_400_000);
+  await db.collection('slots').insertOne({
+    _id: cancelledSlotId,
+    doctorId: fiveDoctors[0]._id,
+    doctorUserId: fiveDoctors[0].userId,
+    doctorName: fiveDoctors[0].name,
+    clinicId: null,
+    departmentSlug: fiveDoctors[0].departmentSlug,
+    startAt: futureStart,
+    endAt: new Date(futureStart.getTime() + 30 * 60_000),
+    fee: fiveDoctors[0].consultationFee,
+    mode: 'ONLINE',
+    status: 'CANCELLED',
+    fixtureSource: CURATED_SOURCE,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const filteredAvailability = await getJson(`/api/slots/doctor/${fiveDoctors[0]._id}`);
+  const filteredIds = (filteredAvailability.json?.data?.items ?? []).map((slot) => slot._id);
+  check(
+    'expired and cancelled slots are not displayed',
+    [filteredIds.includes(expiredSlotId), filteredIds.includes(cancelledSlotId), filteredIds.includes(bookedSlots[0].chosen._id)],
+    [false, false, false],
+  );
+
+  // Cancelling an appointment releases its slot for another patient.
+  const bookingIdToCancel = (
+    await patientA('GET', '/api/appointments?scope=upcoming&limit=20')
+  ).json?.data?.items?.find((item) => item.slotId === bookedSlots[0].chosen._id)?._id;
+  const cancelRes = await patientA('POST', `/api/appointments/${bookingIdToCancel}/cancel`, {
+    body: { reason: 'Availability test cancellation' },
+  });
+  check('patient A cancels booked appointment', cancelRes.status, 200);
+  const released = await getJson(`/api/slots/doctor/${fiveDoctors[0]._id}`);
+  check(
+    'cancelled appointment releases slot back to availability',
+    (released.json?.data?.items ?? []).some((slot) => slot._id === bookedSlots[0].chosen._id),
+    true,
+  );
+  const rebook = await patientB('POST', '/api/appointments', {
+    body: { slotId: bookedSlots[0].chosen._id },
+  });
+  check('released slot can be booked by another patient', rebook.status, 201);
+
+  // Re-running the seed must not reset slots that are already BOOKED.
+  const bookedRun = runSeed(SCRATCH_URI);
+  check('seed rerun after bookings exits 0', bookedRun.status, 0);
+  const stillBooked = await db.collection('slots').findOne({ _id: bookedSlots[0].chosen._id });
+  check('seed rerun preserves existing BOOKED slot state', stillBooked?.status, 'BOOKED');
   await stopApi();
 
   section('Production guards force fixtures hidden');
@@ -446,11 +747,17 @@ async function main() {
   const prod = await search('limit=50&page=1');
   check('production NODE_ENV ignores INCLUDE_TEST_FIXTURES', [prod.total, prod.items.length], [0, 0]);
   check('production direct profile hides fixture', (await getJson(`/api/doctors/${curatedDoctorId}`)).status, 404);
+  const prodSlots = await getJson(`/api/slots/doctor/${curatedDoctorId}`);
+  check('production availability hides fixture slots', [prodSlots.status, prodSlots.json?.data?.items?.length], [200, 0]);
+  const prodGenericSlots = await getJson(`/api/slots?doctorId=${curatedDoctorId}`);
+  check('production generic slots endpoint hides fixture slots', [prodGenericSlots.status, prodGenericSlots.json?.data?.items?.length], [200, 0]);
   await stopApi();
 
   await startApi(SCRATCH_URI, { NODE_ENV: 'development', VERCEL_ENV: 'production', INCLUDE_TEST_FIXTURES: 'true' });
   const vercel = await search('limit=50&page=1');
   check('Vercel runtime ignores INCLUDE_TEST_FIXTURES', [vercel.total, vercel.items.length], [0, 0]);
+  const vercelSlots = await getJson(`/api/slots/doctor/${curatedDoctorId}`);
+  check('Vercel runtime hides fixture slots', [vercelSlots.status, vercelSlots.json?.data?.items?.length], [200, 0]);
   await stopApi();
 
   section('Real-profile collision is skipped without overwrite');
@@ -515,6 +822,7 @@ async function main() {
   check('real colliding profile untouched', [collisionAfter.name, collisionAfter.isTestFixture, collisionAfter.bio], [collisionBefore.name, false, collisionBefore.bio]);
   check('no fixture emitted for colliding registration', await collisionDb.collection('doctors').countDocuments({ registrationNumber: collisionReg }), 1);
   check('remaining 49 dataset fixtures created', await collisionDb.collection('doctors').countDocuments({ registrationNumber: { $regex: /^BMDC-TEST-\d+$/ }, isTestFixture: true }), 49);
+  check('availability generated for the 49 fixture doctors only', await collisionDb.collection('slots').countDocuments({ fixtureSource: CURATED_SOURCE }), 49 * 21);
   await collisionClient.close();
 
   console.log('\n================================');

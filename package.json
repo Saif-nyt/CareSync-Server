@@ -17,6 +17,7 @@
     "verify:payments": "node scripts/verify-payments.mjs",
     "seed:doctors": "tsx scripts/seed-doctors.ts",
     "verify:doctor-fixtures": "node scripts/verify-doctor-fixtures.mjs",
+    "verify:availability-browser": "node scripts/verify-availability-browser.mjs",
     "verify:doctors": "node scripts/verify-doctors.mjs"
   },
   "keywords": [

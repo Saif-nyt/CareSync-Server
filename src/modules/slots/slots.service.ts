@@ -2,9 +2,15 @@ import type { Filter } from 'mongodb';
 
 import { COLLECTIONS, db } from '../../db/collections.js';
 import { ApiError, newId } from '../../utils/index.js';
-import { getDoctorByUserId } from '../doctors/doctors.service.js';
+import {
+  getDoctorByUserId,
+  getPublicDoctorBySlugOrId,
+  listPublicDoctorIds,
+} from '../doctors/doctors.service.js';
 import {
   combineDateTime,
+  formatPracticeDate,
+  formatPracticeTime,
   type CreateSlotInput,
   type SlotDocument,
   type SlotQuery,
@@ -12,6 +18,28 @@ import {
 } from './slots.schema.js';
 
 const collection = () => db().collection<SlotDocument>(COLLECTIONS.slots);
+
+export type PublicSlot = Omit<
+  SlotDocument,
+  'doctorUserId' | 'fixtureSource' | 'createdAt' | 'updatedAt'
+>;
+
+export interface SlotViewer {
+  userId: string;
+  role: 'USER' | 'OPERATOR' | 'ADMIN';
+}
+
+/** Strips internal provider/account metadata from public availability rows. */
+function toPublicSlot(doc: SlotDocument): PublicSlot {
+  const {
+    doctorUserId: _doctorUserId,
+    fixtureSource: _fixtureSource,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
+    ...rest
+  } = doc;
+  return rest;
+}
 
 /** Owner-scoped: the doctor is resolved from the authenticated session. */
 async function requireOwnDoctor(userId: string) {
@@ -78,6 +106,7 @@ export async function createSlot(userId: string, input: CreateSlotInput): Promis
     fee: input.fee,
     mode: input.mode,
     status: 'AVAILABLE',
+    fixtureSource: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -108,19 +137,21 @@ export async function updateSlot(userId: string, slotId: string, input: UpdateSl
     throw ApiError.conflict('This slot has been cancelled.');
   }
 
-  const startAt = input.date || input.startTime
-    ? combineDateTime(
-        input.date ?? toDateString(slot.startAt),
-        input.startTime ?? toTimeString(slot.startAt),
-      )
-    : slot.startAt;
+  const startAt =
+    input.date || input.startTime
+      ? combineDateTime(
+          input.date ?? formatPracticeDate(slot.startAt),
+          input.startTime ?? formatPracticeTime(slot.startAt),
+        )
+      : slot.startAt;
 
-  const endAt = input.date || input.endTime
-    ? combineDateTime(
-        input.date ?? toDateString(slot.endAt),
-        input.endTime ?? toTimeString(slot.endAt),
-      )
-    : slot.endAt;
+  const endAt =
+    input.date || input.endTime
+      ? combineDateTime(
+          input.date ?? formatPracticeDate(slot.endAt),
+          input.endTime ?? formatPracticeTime(slot.endAt),
+        )
+      : slot.endAt;
 
   if (endAt <= startAt) throw ApiError.badRequest('The end time must be after the start time.');
   if (startAt.getTime() <= Date.now()) throw ApiError.badRequest('Availability must be in the future.');
@@ -150,28 +181,74 @@ export async function deleteSlot(userId: string, slotId: string): Promise<void> 
   await collection().deleteOne({ _id: slot._id });
 }
 
-export async function listSlots(query: SlotQuery): Promise<SlotDocument[]> {
-  const filter: Filter<SlotDocument> = {};
-
-  if (query.doctorId) filter.doctorId = query.doctorId;
-  if (query.availableOnly) filter.status = 'AVAILABLE';
-
-  if (query.from || query.to) {
-    filter.startAt = {};
-    if (query.from) filter.startAt.$gte = new Date(`${query.from}T00:00:00`);
-    if (query.to) filter.startAt.$lte = new Date(`${query.to}T23:59:59.999`);
-  }
-
-  return collection().find(filter).sort({ startAt: 1 }).limit(query.limit).toArray();
+async function canViewPrivateSlots(
+  viewer: SlotViewer | undefined,
+  doctorId: string,
+): Promise<boolean> {
+  if (!viewer) return false;
+  if (viewer.role === 'ADMIN') return true;
+  if (viewer.role !== 'OPERATOR') return false;
+  const doctor = await getDoctorByUserId(viewer.userId);
+  return Boolean(doctor && doctor._id === doctorId);
 }
 
-/** Public: bookable slots for one doctor. */
-export async function listPublicSlots(doctorId: string, limit = 40): Promise<SlotDocument[]> {
-  return collection()
-    .find({ doctorId, status: 'AVAILABLE', startAt: { $gt: new Date() } })
+/**
+ * Availability listing. Public callers only see slots belonging to publicly
+ * eligible doctors (and, for a single doctor, only upcoming AVAILABLE slots).
+ * The owning practitioner and admins can see the full schedule for management.
+ */
+export async function listSlots(
+  query: SlotQuery,
+  viewer?: SlotViewer,
+): Promise<PublicSlot[]> {
+  const filter: Filter<SlotDocument> = {};
+  const startAt: Record<string, Date> = {};
+  const now = new Date();
+
+  if (query.doctorId) {
+    const privileged = await canViewPrivateSlots(viewer, query.doctorId);
+    if (privileged) {
+      filter.doctorId = query.doctorId;
+    } else {
+      const publicDoctor = await getPublicDoctorBySlugOrId(query.doctorId);
+      if (!publicDoctor) return [];
+      filter.doctorId = publicDoctor._id;
+      filter.status = 'AVAILABLE';
+      startAt.$gt = now;
+    }
+  } else if (viewer?.role !== 'ADMIN') {
+    const publicIds = await listPublicDoctorIds();
+    if (publicIds.length === 0) return [];
+    filter.doctorId = { $in: publicIds };
+  }
+
+  if (query.availableOnly) filter.status = 'AVAILABLE';
+
+  if (query.from) startAt.$gte = combineDateTime(query.from, '00:00');
+  if (query.to) {
+    startAt.$lte = new Date(combineDateTime(query.to, '23:59').getTime() + 59_999);
+  }
+  if (Object.keys(startAt).length > 0) filter.startAt = startAt;
+
+  const rows = await collection()
+    .find(filter)
+    .sort({ startAt: 1 })
+    .limit(query.limit)
+    .toArray();
+  return rows.map(toPublicSlot);
+}
+
+/** Public: bookable upcoming slots for one publicly eligible doctor. */
+export async function listPublicSlots(doctorId: string, limit = 40): Promise<PublicSlot[]> {
+  const doctor = await getPublicDoctorBySlugOrId(doctorId);
+  if (!doctor) return [];
+
+  const rows = await collection()
+    .find({ doctorId: doctor._id, status: 'AVAILABLE', startAt: { $gt: new Date() } })
     .sort({ startAt: 1 })
     .limit(limit)
     .toArray();
+  return rows.map(toPublicSlot);
 }
 
 export async function getSlot(slotId: string): Promise<SlotDocument | null> {
@@ -209,15 +286,4 @@ export async function claimSlot(slotId: string): Promise<SlotDocument | null> {
 
 export function isDuplicateKey(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: number }).code === 11000;
-}
-
-function toDateString(date: Date): string {
-  const year = date.getFullYear();
-  const month = `${date.getMonth() + 1}`.padStart(2, '0');
-  const day = `${date.getDate()}`.padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function toTimeString(date: Date): string {
-  return `${`${date.getHours()}`.padStart(2, '0')}:${`${date.getMinutes()}`.padStart(2, '0')}`;
 }

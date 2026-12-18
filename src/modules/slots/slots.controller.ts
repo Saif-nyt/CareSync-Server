@@ -10,12 +10,12 @@ export async function getSlots(req: Request, res: Response): Promise<void> {
   const query = validatedQuery<SlotQuery>(res);
 
   if (req.params.doctorId) {
-    const items = await listPublicSlots(String(req.params.doctorId));
+    const items = await listPublicSlots(String(req.params.doctorId), query.limit);
     sendSuccess(res, { statusCode: 200, message: 'Availability', data: { items } });
     return;
   }
 
-  const items = await listSlots(query);
+  const items = await listSlots(query, req.auth);
   sendSuccess(res, { statusCode: 200, message: 'Availability', data: { items } });
 }
 

@@ -4,6 +4,7 @@ export {
   getDoctorById,
   getDoctorByUserId,
   getFeaturedDoctors,
+  listPublicDoctorIds,
   normalizeDoctorTestFixtureDefaults,
   searchDoctors,
   setDoctorFixtureFlag,

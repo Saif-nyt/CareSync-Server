@@ -230,8 +230,15 @@ bash scripts/verify-api.sh          # end-to-end API checks (106 assertions)
 bash scripts/verify-booking.sh      # booking pipeline + collision checks (12 assertions)
 npm run verify:payments             # Stripe payment lifecycle checks (142 assertions)
 npm run verify:doctors              # isolated catalogue integrity checks (71 assertions)
-npm run verify:doctor-fixtures      # isolated fixture import/visibility checks (47 assertions)
+npm run verify:doctor-fixtures      # isolated fixture import, availability & booking checks
+npm run verify:availability-browser # local browser test: doctor pages + UI booking (Chrome + dev servers)
 ```
+
+The sample-doctor importer also generates 21 future, non-overlapping 30-minute slots per
+fixture doctor across the next seven working days (Asia/Dhaka), using the same slot schema and
+booking pipeline as real doctors. Re-running it is idempotent and never overwrites booked slots.
+Public availability endpoints only return upcoming `AVAILABLE` slots for publicly eligible
+doctors, so fixture slots stay hidden in production or whenever `INCLUDE_TEST_FIXTURES` is off.
 
 The shell scripts exercise real Better Auth cookie-jar sessions and create temporary test accounts,
 slots, appointments and clinics. They read `ADMIN_PASSWORD` from `.env`.
