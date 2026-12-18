@@ -1,8 +1,7 @@
-import type { Filter, Sort } from 'mongodb';
+import type { Document, Filter, Sort } from 'mongodb';
 
 import { COLLECTIONS, db, idFilter, userFilter, users } from '../../db/collections.js';
-import { ApiError, newId, skipOf, type Paginated } from '../../utils/index.js';
-import { paginate } from '../../utils/index.js';
+import { ApiError, logger, newId, paginate, skipOf, type Paginated } from '../../utils/index.js';
 import { getDepartmentBySlug } from '../departments/departments.service.js';
 import type {
   DoctorDocument,
@@ -13,12 +12,149 @@ import type {
 
 const collection = () => db().collection<DoctorDocument>(COLLECTIONS.doctors);
 
-export type DoctorListItem = Omit<DoctorDocument, 'credentials' | 'registrationNumber'>;
+type DoctorRecord = DoctorDocument & { account?: unknown };
 
-/** Strips admin-only fields from anything returned publicly. */
-function toPublic(doc: DoctorDocument): DoctorListItem {
-  const { credentials: _credentials, registrationNumber: _registrationNumber, ...rest } = doc;
+export type DoctorListItem = Omit<
+  DoctorDocument,
+  'credentials' | 'registrationNumber' | 'isTestFixture'
+>;
+
+/** Strips admin-only and internal fields from anything returned publicly. */
+function toPublic(doc: DoctorRecord): DoctorListItem {
+  const {
+    credentials: _credentials,
+    registrationNumber: _registrationNumber,
+    isTestFixture: _isTestFixture,
+    account: _account,
+    ...rest
+  } = doc;
   return rest;
+}
+
+function isDuplicateKeyError(
+  error: unknown,
+): error is { code?: number; keyPattern?: Record<string, unknown> } {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: number }).code === 11000
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Public catalogue eligibility                                               */
+/* -------------------------------------------------------------------------- */
+
+function nonEmptyStringExpr(field: string): Document {
+  return {
+    $and: [
+      { $eq: [{ $type: `$${field}` }, 'string'] },
+      { $gt: [{ $strLenCP: { $ifNull: [`$${field}`, ''] } }, 0] },
+    ],
+  };
+}
+
+function nonEmptyArrayExpr(field: string): Document {
+  return {
+    $and: [
+      { $eq: [{ $type: `$${field}` }, 'array'] },
+      { $gt: [{ $size: { $ifNull: [`$${field}`, []] } }, 0] },
+    ],
+  };
+}
+
+/**
+ * A publicly listed profile must be complete enough to book safely: identity,
+ * department, fee, location, consultation modes and languages are all present.
+ * Applied in MongoDB before counting and pagination so both the result rows and
+ * the total reflect the same eligible set.
+ */
+function publicProfileCompletenessExpr(): Document {
+  return {
+    $and: [
+      nonEmptyStringExpr('headline'),
+      nonEmptyStringExpr('departmentId'),
+      nonEmptyStringExpr('departmentSlug'),
+      nonEmptyStringExpr('specialty'),
+      nonEmptyStringExpr('registrationNumber'),
+      nonEmptyStringExpr('bio'),
+      nonEmptyStringExpr('city'),
+      nonEmptyStringExpr('area'),
+      { $gte: [{ $strLenCP: { $ifNull: ['$bio', ''] } }, 20] },
+      nonEmptyArrayExpr('qualifications'),
+      nonEmptyArrayExpr('modes'),
+      nonEmptyArrayExpr('languages'),
+      { $isNumber: '$consultationFee' },
+      { $gte: ['$consultationFee', 0] },
+      { $isNumber: '$experienceYears' },
+      { $gte: ['$experienceYears', 0] },
+    ],
+  };
+}
+
+function publicBaseMatch(): Document {
+  return {
+    verificationStatus: 'VERIFIED',
+    accountStatus: 'ACTIVE',
+    isTestFixture: { $ne: true },
+    $expr: publicProfileCompletenessExpr(),
+  };
+}
+
+/**
+ * Shared public-doctor pipeline.
+ *
+ * Joins the Better Auth user account (unique `_id`) to enforce server-side
+ * account eligibility — role OPERATOR, providerType DOCTOR and not SUSPENDED —
+ * so a stale denormalised `accountStatus` can never leak a suspended doctor.
+ * The `$group` step guarantees one row per doctor profile even if data around
+ * the join is malformed; `$sort` is applied afterwards with deterministic
+ * tie-breakers so pagination never repeats or skips records.
+ */
+function publicDoctorStages(match: Document, sort: Sort): Document[] {
+  return [
+    { $match: match },
+    {
+      $lookup: {
+        from: COLLECTIONS.user,
+        let: { doctorUserId: '$userId' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $eq: [
+                  '$_id',
+                  {
+                    $convert: {
+                      input: '$$doctorUserId',
+                      to: 'objectId',
+                      onError: null,
+                      onNull: null,
+                    },
+                  },
+                ],
+              },
+            },
+          },
+          { $project: { _id: 1, status: 1, role: 1, providerType: 1 } },
+          { $limit: 1 },
+        ],
+        as: 'account',
+      },
+    },
+    { $unwind: '$account' },
+    {
+      $match: {
+        'account.role': 'OPERATOR',
+        'account.providerType': 'DOCTOR',
+        'account.status': { $ne: 'SUSPENDED' },
+      },
+    },
+    // Collapse to one row per doctor profile (defensive against any 1:N join).
+    { $group: { _id: '$_id', doc: { $first: '$$ROOT' } } },
+    { $replaceRoot: { newRoot: '$doc' } },
+    { $sort: sort },
+  ];
 }
 
 export async function getDoctorByUserId(userId: string): Promise<DoctorDocument | null> {
@@ -29,21 +165,49 @@ export async function getDoctorById(id: string): Promise<DoctorDocument | null> 
   return collection().findOne({ _id: id });
 }
 
+/**
+ * Backfills the explicit fixture marker on legacy doctor documents so the
+ * partial unique index on active registration numbers can be created safely.
+ */
+export async function normalizeDoctorTestFixtureDefaults(): Promise<number> {
+  const result = await collection().updateMany(
+    { isTestFixture: { $exists: false } } as Filter<DoctorDocument>,
+    { $set: { isTestFixture: false } },
+  );
+
+  if (result.modifiedCount > 0) {
+    logger.info(`Initialised isTestFixture=false on ${result.modifiedCount} doctor profile(s).`);
+  }
+
+  return result.modifiedCount;
+}
+
 export async function getPublicDoctorBySlugOrId(key: string): Promise<DoctorListItem | null> {
-  const doc = await collection().findOne({
-    $or: [{ _id: key }, { userId: key }],
+  const match: Document = {
     verificationStatus: 'VERIFIED',
     accountStatus: 'ACTIVE',
-  });
+    isTestFixture: { $ne: true },
+    $and: [{ $or: [{ _id: key }, { userId: key }] }, { $expr: publicProfileCompletenessExpr() }],
+  };
 
-  return doc ? toPublic(doc) : null;
+  const rows = await collection()
+    .aggregate<DoctorRecord>([
+      ...publicDoctorStages(match, { createdAt: -1, _id: 1 }),
+      { $limit: 1 },
+    ])
+    .toArray();
+
+  return rows[0] ? toPublic(rows[0]) : null;
 }
 
 /**
  * Creates or updates the caller's practitioner profile.
  *
- * The profile starts (or returns to) `PENDING` whenever credentials change, so
- * a verified doctor cannot silently swap their registration number.
+ * Uniqueness of `doctors.userId` is enforced by MongoDB, so a user can never
+ * own two profiles. Updates always modify the existing row; a concurrent
+ * create race is recovered by updating the row that won the insert instead of
+ * ever inserting or returning a duplicate. Registration numbers are unique
+ * among non-fixture pending/verified profiles (enforced by a partial index).
  */
 export async function upsertDoctorProfile(
   userId: string,
@@ -89,17 +253,34 @@ export async function upsertDoctorProfile(
       verificationNotes: null,
       credentials: [],
       accountStatus: 'ACTIVE',
+      isTestFixture: false,
       ratingAvg: 0,
       ratingCount: 0,
       createdAt: now,
       updatedAt: now,
     };
 
-    await collection().insertOne(document);
-    return document;
+    try {
+      await collection().insertOne(document);
+      return document;
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        const keyPattern = error.keyPattern ?? {};
+        if ('registrationNumber' in keyPattern) {
+          throw ApiError.conflict(
+            'This registration number is already used by another practitioner profile.',
+          );
+        }
+        if ('userId' in keyPattern) {
+          // Two concurrent first-saves raced: update the profile that won.
+          return upsertDoctorProfile(userId, userName, input, contact);
+        }
+      }
+      throw error;
+    }
   }
 
-  const patch: Partial<DoctorDocument> = {
+  const patch: Partial<DoctorDocument> & Record<string, unknown> = {
     ...input,
     departmentId: department._id,
     departmentSlug: department.slug,
@@ -113,52 +294,70 @@ export async function upsertDoctorProfile(
     patch.verificationNotes = null;
   }
 
-  const updated = await collection().findOneAndUpdate(
-    idFilter<DoctorDocument>(existing._id),
-    { $set: patch },
-    { returnDocument: 'after' },
-  );
+  try {
+    const updated = await collection().findOneAndUpdate(
+      idFilter<DoctorDocument>(existing._id),
+      { $set: patch },
+      { returnDocument: 'after' },
+    );
 
-  if (!updated) throw ApiError.notFound('Practitioner profile not found.');
+    if (!updated) throw ApiError.notFound('Practitioner profile not found.');
 
-  // Keep Better Auth's user record in step with the profile.
-  await users().updateOne(
-    userFilter(userId),
-    { $set: { role: 'OPERATOR', providerType: 'DOCTOR', verificationStatus: updated.verificationStatus, updatedAt: now } },
-  );
+    // Keep Better Auth's user record in step with the profile.
+    await users().updateOne(
+      userFilter(userId),
+      {
+        $set: {
+          role: 'OPERATOR',
+          providerType: 'DOCTOR',
+          verificationStatus: updated.verificationStatus,
+          updatedAt: now,
+        },
+      },
+    );
 
-  void contact;
-  return updated;
+    void contact;
+    return updated;
+  } catch (error) {
+    if (isDuplicateKeyError(error) && 'registrationNumber' in (error.keyPattern ?? {})) {
+      throw ApiError.conflict(
+        'This registration number is already used by another practitioner profile.',
+      );
+    }
+    throw error;
+  }
 }
 
 /**
  * Compound doctor search — challenge CH-4.
  *
  * Filters compose (department + fee range + location + free text + mode),
- * sorting is allow-listed, and pagination is applied with `.skip()`/`.limit()`
- * on the server. Unverified and suspended practitioners are excluded at the
- * query level, not in the UI.
+ * sorting is allow-listed with deterministic tie-breakers, and pagination is
+ * applied with server-side `$skip`/`$limit` inside a single aggregation. Both
+ * the page rows and the total count come from the same filtered pipeline
+ * after the account `$lookup`, so the total is the distinct number of eligible
+ * practitioners rather than the raw number of documents.
  */
 export async function searchDoctors(query: DoctorSearchQuery): Promise<Paginated<DoctorListItem>> {
-  const filter: Filter<DoctorDocument> = {
-    verificationStatus: 'VERIFIED',
-    accountStatus: 'ACTIVE',
-  };
+  const match = publicBaseMatch();
 
-  if (query.department) filter.departmentSlug = query.department;
-  if (query.specialty) filter.specialty = { $regex: `^${escapeRegex(query.specialty)}$`, $options: 'i' };
-  if (query.location) filter.city = { $regex: `^${escapeRegex(query.location)}$`, $options: 'i' };
-  if (query.mode) filter.modes = query.mode;
+  if (query.department) match.departmentSlug = query.department;
+  if (query.specialty) {
+    match.specialty = { $regex: `^${escapeRegex(query.specialty)}$`, $options: 'i' };
+  }
+  if (query.location) match.city = { $regex: `^${escapeRegex(query.location)}$`, $options: 'i' };
+  if (query.mode) match.modes = query.mode;
 
   if (query.minFee !== undefined || query.maxFee !== undefined) {
-    filter.consultationFee = {};
-    if (query.minFee !== undefined) filter.consultationFee.$gte = query.minFee;
-    if (query.maxFee !== undefined) filter.consultationFee.$lte = query.maxFee;
+    const feeFilter: Document = {};
+    if (query.minFee !== undefined) feeFilter.$gte = query.minFee;
+    if (query.maxFee !== undefined) feeFilter.$lte = query.maxFee;
+    match.consultationFee = feeFilter;
   }
 
   if (query.q) {
     const term = escapeRegex(query.q);
-    filter.$or = [
+    match.$or = [
       { name: { $regex: term, $options: 'i' } },
       { specialty: { $regex: term, $options: 'i' } },
       { headline: { $regex: term, $options: 'i' } },
@@ -169,37 +368,41 @@ export async function searchDoctors(query: DoctorSearchQuery): Promise<Paginated
   }
 
   const sortMap: Record<DoctorSearchQuery['sort'], Sort> = {
-    fee_asc: { consultationFee: 1 },
-    fee_desc: { consultationFee: -1 },
-    rating_desc: { ratingAvg: -1, ratingCount: -1 },
-    newest: { createdAt: -1 },
+    fee_asc: { consultationFee: 1, ratingAvg: -1, ratingCount: -1, createdAt: -1, _id: 1 },
+    fee_desc: { consultationFee: -1, ratingAvg: -1, ratingCount: -1, createdAt: -1, _id: 1 },
+    rating_desc: { ratingAvg: -1, ratingCount: -1, createdAt: -1, _id: 1 },
+    newest: { createdAt: -1, _id: 1 },
   };
 
-  const [items, total] = await Promise.all([
-    collection()
-      .find(filter)
-      .sort(sortMap[query.sort])
-      .skip(skipOf(query.page, query.limit))
-      .limit(query.limit)
-      .toArray(),
-    collection().countDocuments(filter),
-  ]);
-
-  return paginate(items.map(toPublic), query.page, query.limit, total);
-}
-
-/** Featured rail for the homepage — verified, highest rated. */
-export async function getFeaturedDoctors(limit = 4): Promise<DoctorListItem[]> {
-  const items = await collection()
-    .find({ verificationStatus: 'VERIFIED', accountStatus: 'ACTIVE' })
-    .sort({ ratingAvg: -1, ratingCount: -1 })
-    .limit(limit)
+  const [facet] = await collection()
+    .aggregate<{ items: DoctorRecord[]; total: Array<{ count: number }> }>([
+      ...publicDoctorStages(match, sortMap[query.sort]),
+      {
+        $facet: {
+          items: [{ $skip: skipOf(query.page, query.limit) }, { $limit: query.limit }],
+          total: [{ $count: 'count' }],
+        },
+      },
+    ])
     .toArray();
 
-  return items.map(toPublic);
+  const items = (facet?.items ?? []).map(toPublic);
+  const total = facet?.total[0]?.count ?? 0;
+
+  return paginate(items, query.page, query.limit, total);
 }
 
-/** Admin view: includes credentials and pending applications. */
+/** Featured rail for the homepage — verified, eligible, highest rated. */
+export async function getFeaturedDoctors(limit = 4): Promise<DoctorListItem[]> {
+  const page = await searchDoctors({
+    sort: 'rating_desc',
+    page: 1,
+    limit: Math.min(Math.max(limit, 1), 50),
+  });
+  return page.items;
+}
+
+/** Admin view: includes credentials, fixtures and pending applications. */
 export async function listDoctorsForAdmin(status?: string): Promise<DoctorDocument[]> {
   const filter: Filter<DoctorDocument> = {};
   if (status) filter.verificationStatus = status as DoctorDocument['verificationStatus'];
@@ -227,8 +430,38 @@ export async function setVerification(
   return updated;
 }
 
+/**
+ * Explicit admin-only fixture marker. Fixture profiles stay in MongoDB (so
+ * linked appointments, reviews and payments keep working) but are excluded
+ * from every public catalogue and profile route.
+ */
+export async function setDoctorFixtureFlag(
+  doctorId: string,
+  isTestFixture: boolean,
+): Promise<DoctorDocument> {
+  try {
+    const updated = await collection().findOneAndUpdate(
+      idFilter<DoctorDocument>(doctorId),
+      { $set: { isTestFixture, updatedAt: new Date() } },
+      { returnDocument: 'after' },
+    );
+    if (!updated) throw ApiError.notFound('Practitioner not found.');
+    return updated;
+  } catch (error) {
+    if (isDuplicateKeyError(error) && 'registrationNumber' in (error.keyPattern ?? {})) {
+      throw ApiError.conflict(
+        'This registration number is already used by another active practitioner profile.',
+      );
+    }
+    throw error;
+  }
+}
+
 /** Keeps the denormalised account status in step with suspension changes. */
-export async function syncDoctorAccountStatus(userId: string, status: 'ACTIVE' | 'SUSPENDED'): Promise<void> {
+export async function syncDoctorAccountStatus(
+  userId: string,
+  status: 'ACTIVE' | 'SUSPENDED',
+): Promise<void> {
   await collection().updateOne({ userId }, { $set: { accountStatus: status, updatedAt: new Date() } });
 }
 
@@ -246,22 +479,32 @@ export async function addCredential(
   return updated;
 }
 
-/** Verified practitioners attached to a clinic (public clinic profile). */
+/** Verified, active, non-fixture practitioners attached to a clinic. */
 export async function listPublicDoctorsForClinic(clinicId: string): Promise<DoctorListItem[]> {
-  const items = await collection()
-    .find({
-      clinicId,
-      verificationStatus: 'VERIFIED',
-      accountStatus: 'ACTIVE',
-    })
-    .sort({ ratingAvg: -1, ratingCount: -1 })
+  const match: Document = { ...publicBaseMatch(), clinicId };
+  const rows = await collection()
+    .aggregate<DoctorRecord>([
+      ...publicDoctorStages(match, {
+        ratingAvg: -1,
+        ratingCount: -1,
+        createdAt: -1,
+        _id: 1,
+      }),
+      { $limit: 200 },
+    ])
     .toArray();
 
-  return items.map(toPublic);
+  return rows.map(toPublic);
 }
 
-export async function applyRating(doctorId: string, ratingAvg: number, ratingCount: number): Promise<void> {
-  await collection().updateOne(idFilter<DoctorDocument>(doctorId), { $set: { ratingAvg, ratingCount, updatedAt: new Date() } });
+export async function applyRating(
+  doctorId: string,
+  ratingAvg: number,
+  ratingCount: number,
+): Promise<void> {
+  await collection().updateOne(idFilter<DoctorDocument>(doctorId), {
+    $set: { ratingAvg, ratingCount, updatedAt: new Date() },
+  });
 }
 
 export async function countDoctors(filter: Filter<DoctorDocument> = {}): Promise<number> {

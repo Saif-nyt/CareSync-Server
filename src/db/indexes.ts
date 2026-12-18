@@ -30,7 +30,24 @@ export async function ensureIndexes(): Promise<void> {
     database.collection(COLLECTIONS.departments).createIndex({ name: 1 }),
 
     database.collection(COLLECTIONS.doctors).createIndex({ userId: 1 }, { unique: true }),
+    // One active real practitioner per medical registration number. Fixture
+    // profiles are excluded from the constraint so E2E data can never collide
+    // with (or hide) a real doctor's registration; rejected profiles release
+    // the number for correction and resubmission.
+    database.collection(COLLECTIONS.doctors).createIndex(
+      { registrationNumber: 1 },
+      {
+        unique: true,
+        partialFilterExpression: {
+          isTestFixture: false,
+          verificationStatus: { $in: ['PENDING', 'VERIFIED'] },
+        },
+      },
+    ),
     database.collection(COLLECTIONS.doctors).createIndex({ verificationStatus: 1, ratingAvg: -1 }),
+    database
+      .collection(COLLECTIONS.doctors)
+      .createIndex({ verificationStatus: 1, accountStatus: 1, isTestFixture: 1, ratingAvg: -1, ratingCount: -1, createdAt: -1 }),
     database
       .collection(COLLECTIONS.doctors)
       .createIndex({ departmentId: 1, consultationFee: 1, city: 1 }),

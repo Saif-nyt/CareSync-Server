@@ -28,6 +28,9 @@ print(next((i['_id'] for i in items if i.get('userId')=='$MY'), ''))")
 echo "  pending application for this doctor: $DID"
 [ -n "$DID" ] && curl -s -o /dev/null -w "  verify -> %{http_code}\n" -X POST $B/api/admin/doctors/$DID/verify \
   -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"decision":"VERIFIED"}'
+if [ -n "$DID" ]; then
+  curl -s -o /dev/null -X PATCH $B/api/admin/doctors/$DID/fixture -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"isTestFixture":true}'
+fi
 
 SLOT=$(curl -s -X POST $B/api/slots -H "$CT" -H "$O" -b "$T/doc.jar" \
   -d "{\"date\":\"$D\",\"startTime\":\"10:00\",\"endTime\":\"10:30\",\"fee\":1800,\"mode\":\"ONLINE\"}")

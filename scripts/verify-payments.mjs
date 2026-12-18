@@ -394,6 +394,11 @@ try {
   const doctorId = pending.json?.data?.items?.find((item) => item.userId === doctorUserId)?._id;
   check('doctor appears in verification queue', Boolean(doctorId), true);
 
+  const markFixture = await admin('PATCH', `/api/admin/doctors/${doctorId}/fixture`, {
+    body: { isTestFixture: true },
+  });
+  check('test doctor flagged as fixture', markFixture.status, 200);
+
   const approve = await admin('POST', `/api/admin/doctors/${doctorId}/verify`, {
     body: { decision: 'VERIFIED', notes: 'Verified for payment testing' },
   });

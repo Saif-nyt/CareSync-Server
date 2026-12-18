@@ -38,6 +38,12 @@ export interface DoctorDocument {
   credentials: CredentialDocument[];
   /** Mirrors the owning user's status so search can filter without a join. */
   accountStatus: 'ACTIVE' | 'SUSPENDED';
+  /**
+   * Explicit marker for internal E2E / demo fixtures. Fixture profiles are
+   * excluded from every public catalogue surface while keeping their linked
+   * appointments, reviews and payment records intact.
+   */
+  isTestFixture?: boolean;
   ratingAvg: number;
   ratingCount: number;
   createdAt: Date;
@@ -66,6 +72,11 @@ export const updateDoctorSchema = doctorProfileSchema.partial();
 export const credentialSchema = z.object({
   label: z.string().trim().min(2).max(80),
   url: z.url().max(500),
+});
+
+/** Admin-only: explicitly flag or restore a practitioner profile as a test fixture. */
+export const doctorFixtureSchema = z.object({
+  isTestFixture: z.boolean(),
 });
 
 export type DoctorProfileInput = z.infer<typeof doctorProfileSchema>;

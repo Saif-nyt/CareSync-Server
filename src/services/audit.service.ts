@@ -20,7 +20,9 @@ export type AuditAction =
   | 'REVIEW_RESTORED'
   | 'APPOINTMENT_OVERRIDDEN'
   | 'CLINIC_VERIFIED'
-  | 'CLINIC_REJECTED';
+  | 'CLINIC_REJECTED'
+  | 'DOCTOR_FIXTURE_FLAGGED'
+  | 'DOCTOR_FIXTURE_UNFLAGGED';
 
 export interface AuditLogDocument {
   _id: string;

@@ -13,6 +13,14 @@ T="$TMPDIR/cs-test"
 export BODY="$T/body.json"
 mkdir -p "$T"; rm -f "$T"/*.jar "$T"/body.json
 PASS=0; FAIL=0
+DOC_ID=""
+cleanup_fixture() {
+  if [ -n "${DOC_ID:-}" ] && [ -f "$T/admin.jar" ]; then
+    curl -s -o /dev/null -X PATCH "$B/api/admin/doctors/$DOC_ID/fixture" \
+      -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"isTestFixture":true}' || true
+  fi
+}
+trap cleanup_fixture EXIT
 
 check() {
   if [ "$2" = "$3" ]; then printf "  PASS  %-52s %s\n" "$1" "$3"; PASS=$((PASS+1));
@@ -62,11 +70,24 @@ check "slot requires a practitioner profile first" 400 \
 
 echo
 echo "=== 4. practitioner profile (must exist before verification) ==="
-check "doctor saves profile" 200 "$(status -X PUT $B/api/doctors/me/profile -H "$CT" -H "$O" -b "$T/doc.jar" -d '{
-  "headline":"Consultant Cardiologist","departmentSlug":"cardiology","specialty":"Cardiology",
-  "qualifications":["MBBS","FCPS (Cardiology)"],"registrationNumber":"BMDC-E2E-0001",
-  "experienceYears":12,"consultationFee":1800,"bio":"Treats coronary artery disease and runs a preventive cardiology clinic for high-risk families.",
-  "city":"Dhaka","area":"Gulshan 2","modes":["ONLINE","IN_PERSON"],"languages":["Bangla","English"]}')"
+E2E_REG="BMDC-E2E-$RANDOM"
+cat > "$T/doctor-profile.json" <<EOF
+{
+  "headline": "Consultant Cardiologist",
+  "departmentSlug": "cardiology",
+  "specialty": "Cardiology",
+  "qualifications": ["MBBS", "FCPS (Cardiology)"],
+  "registrationNumber": "$E2E_REG",
+  "experienceYears": 12,
+  "consultationFee": 1800,
+  "bio": "Treats coronary artery disease and runs a preventive cardiology clinic for high-risk families.",
+  "city": "Dhaka",
+  "area": "Gulshan 2",
+  "modes": ["ONLINE", "IN_PERSON"],
+  "languages": ["Bangla", "English"]
+}
+EOF
+check "doctor saves profile" 200 "$(status -X PUT $B/api/doctors/me/profile -H "$CT" -H "$O" -b "$T/doc.jar" -d @"$T/doctor-profile.json")"
 
 echo
 echo "=== 5. admin verification + audit ==="
@@ -100,6 +121,10 @@ status "$B/api/doctors/search?location=Dhaka" >/dev/null; check "location filter
 status "$B/api/doctors/search?q=cardio" >/dev/null; check "free-text matches" yes "$([ "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['total'])")" -ge 1 ] && echo yes || echo no)"
 check "unknown sort rejected" 400 "$(status "$B/api/doctors/search?sort=DROP_TABLE")"
 status "$B/api/doctors/search?q=dr.e2e" >/dev/null; check "unverified doctors excluded" 0 "$(python3 -c "import json;print(json.load(open('$T/body.json'))['data']['total'])")"
+check "fixture marker endpoint requires admin" 403 "$(status -X PATCH $B/api/admin/doctors/$DOC_ID/fixture -H "$CT" -H "$O" -b "$T/pat.jar" -d '{"isTestFixture":true}')"
+check "admin flags E2E practitioner as fixture" 200 "$(status -X PATCH $B/api/admin/doctors/$DOC_ID/fixture -H "$CT" -H "$O" -b "$T/admin.jar" -d '{"isTestFixture":true}')"
+status "$B/api/doctors/search?limit=50" >/dev/null; check "public catalogue excludes test fixtures" 0 "$(python3 -c "import json;d=json.load(open('$T/body.json'))['data'];print(sum(1 for i in d['items'] if i['_id']=='$DOC_ID'))")"
+check "fixture public profile hidden" 404 "$(status "$B/api/doctors/$DOC_ID")"
 
 echo
 echo "=== 7. booking + collision prevention (CH-2) ==="

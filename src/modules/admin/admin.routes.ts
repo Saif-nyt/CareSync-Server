@@ -7,7 +7,12 @@ import { authOf, requireAdmin, requireAuth, validate, validatedBody } from '../.
 import { recordAudit, listAuditLogs } from '../../services/audit.service.js';
 import { normalizeAccountStatus, normalizeRole, ROLES } from '../../types/auth.js';
 import { ApiError, asyncHandler, sendSuccess } from '../../utils/index.js';
-import { listDoctorsForAdmin, setVerification, syncDoctorAccountStatus } from '../doctors/doctors.service.js';
+import {
+  listDoctorsForAdmin,
+  setDoctorFixtureFlag,
+  setVerification,
+  syncDoctorAccountStatus,
+} from '../doctors/doctors.service.js';
 import { listAllReviews, setReviewHidden } from '../reviews/reviews.service.js';
 import {
   listClinicsForAdmin,
@@ -34,6 +39,34 @@ const verifySchema = z.object({
   decision: z.enum(['VERIFIED', 'REJECTED']),
   notes: z.string().trim().max(500).optional(),
 });
+
+const fixtureSchema = z.object({
+  isTestFixture: z.boolean(),
+});
+
+async function setDoctorFixtureController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const body = validatedBody<{ isTestFixture: boolean }>(res);
+
+  const doctor = await setDoctorFixtureFlag(String(req.params.id), body.isTestFixture);
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: body.isTestFixture ? 'DOCTOR_FIXTURE_FLAGGED' : 'DOCTOR_FIXTURE_UNFLAGGED',
+    targetType: 'DOCTOR',
+    targetId: doctor._id,
+    meta: { doctorUserId: doctor.userId, isTestFixture: body.isTestFixture },
+  });
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: body.isTestFixture
+      ? 'Practitioner flagged as a test fixture'
+      : 'Practitioner restored to the public catalogue',
+    data: doctor,
+  });
+}
 
 async function verifyDoctorController(req: Request, res: Response): Promise<void> {
   const auth = authOf(req);
@@ -279,6 +312,11 @@ adminRoutes.use(requireAuth, requireAdmin);
 adminRoutes.get('/doctors/pending', asyncHandler(listPendingDoctors));
 adminRoutes.get('/doctors', asyncHandler(listAllDoctors));
 adminRoutes.post('/doctors/:id/verify', validate({ body: verifySchema }), asyncHandler(verifyDoctorController));
+adminRoutes.patch(
+  '/doctors/:id/fixture',
+  validate({ body: fixtureSchema }),
+  asyncHandler(setDoctorFixtureController),
+);
 
 adminRoutes.get('/users', asyncHandler(listUsers));
 adminRoutes.get('/users/:id', asyncHandler(getUser));

@@ -39,7 +39,7 @@ import { appointmentRoutes } from './src/modules/appointments/index.js';
 import { clinicRoutes } from './src/modules/clinics/index.js';
 import { contactRoutes } from './src/modules/contact/index.js';
 import { departmentRoutes } from './src/modules/departments/index.js';
-import { doctorRoutes } from './src/modules/doctors/index.js';
+import { doctorRoutes, normalizeDoctorTestFixtureDefaults } from './src/modules/doctors/index.js';
 import {
   migrateLegacyAppointmentPayments,
   paymentRoutes,
@@ -187,6 +187,7 @@ async function shutdown(signal: string): Promise<void> {
 
 async function startServer(): Promise<void> {
   await connectDatabase();
+  await normalizeDoctorTestFixtureDefaults();
   await ensureIndexes();
   await migrateLegacyAppointmentPayments();
   await runSeeds();
@@ -228,6 +229,7 @@ async function initializeVercelApp(): Promise<Express> {
   if (!vercelApp) {
     initialized ??= (async () => {
       await connectDatabase();
+      await normalizeDoctorTestFixtureDefaults();
       await ensureIndexes();
       await migrateLegacyAppointmentPayments();
       await runSeeds();
