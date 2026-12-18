@@ -537,7 +537,7 @@ async function main() {
   const visible = await search('limit=9&page=1');
   check('dev flag includes 50 curated fixtures', [visible.total, visible.totalPages, visible.items.length], [50, 6, 9]);
   const first = visible.items[0];
-  check('public item strips fixture/internal fields', ['isTestFixture', 'fixtureSource', 'credentials', 'registrationNumber'].some((k) => k in first), false);
+  check('public item strips fixture/internal fields', ['isTestFixture', 'fixtureSource', 'credentials', 'registrationNumber', 'verificationNotes', 'accountStatus'].some((k) => k in first), false);
   check('curated profiles are labelled as demo profiles', first.isDemoProfile, true);
   const paymentConfigDev = await getJson('/api/payments/config');
   check(
@@ -855,7 +855,7 @@ async function main() {
   );
   check(
     'demo production search strips internal fixture fields',
-    ['isTestFixture', 'fixtureSource'].some((key) => key in prodDemo.items[0]),
+    ['isTestFixture', 'fixtureSource', 'verificationNotes', 'accountStatus'].some((key) => key in prodDemo.items[0]),
     false,
   );
   const prodDemoSlots = await getJson(`/api/slots/doctor/${curatedDoctorId}`);

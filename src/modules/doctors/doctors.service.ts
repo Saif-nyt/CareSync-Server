@@ -17,7 +17,12 @@ type DoctorRecord = DoctorDocument & { account?: unknown };
 
 export type DoctorListItem = Omit<
   DoctorDocument,
-  'credentials' | 'registrationNumber' | 'isTestFixture' | 'fixtureSource'
+  | 'credentials'
+  | 'registrationNumber'
+  | 'isTestFixture'
+  | 'fixtureSource'
+  | 'verificationNotes'
+  | 'accountStatus'
 > & {
   /** True only for curated demonstration profiles; never true for E2E fixtures. */
   isDemoProfile: boolean;
@@ -40,6 +45,8 @@ function toPublic(doc: DoctorRecord): DoctorListItem {
     registrationNumber: _registrationNumber,
     isTestFixture: _isTestFixture,
     fixtureSource: _fixtureSource,
+    verificationNotes: _verificationNotes,
+    accountStatus: _accountStatus,
     account: _account,
     ...rest
   } = doc;
