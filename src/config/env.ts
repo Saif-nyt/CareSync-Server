@@ -108,6 +108,41 @@ const envSchema = z
       .optional()
       .transform((value) => value === true || value === 'true' || value === '1'),
 
+    // -------------------------------------------------------------------------
+    // AI Health Assistant (Google Gemini — Interactions API)
+    // Secrets stay on the server; never expose GEMINI_API_KEY to the frontend.
+    // -------------------------------------------------------------------------
+    /** Gemini API key. When absent the assistant answers 503 AI_NOT_CONFIGURED. */
+    GEMINI_API_KEY: optionalNonEmpty,
+    /** Fallback name accepted by Google's SDK documentation. */
+    GOOGLE_API_KEY: optionalNonEmpty,
+    /** Current official Gemini model ID (https://ai.google.dev/gemini-api/docs/models). */
+    GEMINI_MODEL: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9._-]*$/i, 'GEMINI_MODEL must be a valid model ID')
+      .default('gemini-helium'),
+    /** Thinking depth for interactive health chat. */
+    GEMINI_THINKING_LEVEL: z
+      .enum(['minimal', 'low', 'medium', 'high', 'xhigh'])
+      .default('low'),
+    /** Per-attempt Gemini request timeout in milliseconds. */
+    GEMINI_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(20_000),
+    /** Number of retries after a transient Gemini failure (0–3). */
+    GEMINI_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
+    /**
+     * Test-only override for the Gemini API base URL (for example a local mock
+     * in automated tests). Leave unset in normal development and production.
+     */
+    GEMINI_API_BASE_URL: optionalNonEmpty,
+    /** Per-authenticated-user rate limit for assistant messages. */
+    AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+    AI_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
+    /** How long assistant conversations are retained before MongoDB TTL removes them. */
+    AI_CONVERSATION_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+
     /**
      * Explicit demo-catalogue switch for deployed environments. When true,
      * ONLY curated `doctors-json-seed` profiles (clearly labelled DEMO PROFILE)
@@ -169,6 +204,8 @@ const demoDoctorsVisible = parsed.ENABLE_DEMO_DOCTORS || includeTestFixtures;
 const stripeLiveMode = Boolean(
   parsed.STRIPE_SECRET_KEY && /^(sk|rk)_live_/.test(parsed.STRIPE_SECRET_KEY),
 );
+const geminiApiKey = parsed.GEMINI_API_KEY ?? parsed.GOOGLE_API_KEY;
+const geminiEnabled = Boolean(geminiApiKey);
 
 export const env = {
   ...parsed,
@@ -183,6 +220,16 @@ export const env = {
   includeTestFixtures,
   demoDoctorsVisible,
   stripeLiveMode,
+  geminiApiKey,
+  geminiEnabled,
+  geminiModel: parsed.GEMINI_MODEL,
+  geminiThinkingLevel: parsed.GEMINI_THINKING_LEVEL,
+  geminiTimeoutMs: parsed.GEMINI_TIMEOUT_MS,
+  geminiMaxRetries: parsed.GEMINI_MAX_RETRIES,
+  geminiApiBaseUrl: parsed.GEMINI_API_BASE_URL,
+  aiRateLimitWindowMs: parsed.AI_RATE_LIMIT_WINDOW_MS,
+  aiRateLimitMax: parsed.AI_RATE_LIMIT_MAX,
+  aiConversationRetentionDays: parsed.AI_CONVERSATION_RETENTION_DAYS,
   isProduction: parsed.NODE_ENV === 'production',
   isDevelopment: parsed.NODE_ENV === 'development',
   isTest: parsed.NODE_ENV === 'test',

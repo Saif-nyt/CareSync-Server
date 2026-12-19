@@ -1,12 +1,14 @@
 /**
  * Simple in-memory fixed-window rate limiter.
  *
- * Good enough for a single API instance and for protecting the auth surface
- * from credential stuffing. A shared store (Redis) would be required to make
- * this correct across multiple instances — documented rather than pretended.
+ * Good for single-instance limits such as protecting the auth surface from
+ * credential stuffing. It is NOT reliable across serverless instances — the
+ * AI assistant's per-user chat limit uses the MongoDB-backed `mongoRateLimit`
+ * middleware instead so instances share one atomic quota. Booking/payment
+ * limits are unaffected and continue using their existing logic.
  */
 
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 
 import { env } from '../config/index.js';
 import { ApiError } from '../utils/index.js';
@@ -20,6 +22,11 @@ export function rateLimit(options?: {
   windowMs?: number;
   max?: number;
   keyPrefix?: string;
+  /**
+   * Optional bucket key resolver. Defaults to the client IP. Authenticated
+   * per-user buckets (for example the AI assistant) pass `req.auth.userId`.
+   */
+  key?: (req: Request) => string;
 }): RequestHandler {
   const windowMs = options?.windowMs ?? env.RATE_LIMIT_WINDOW_MS;
   const max = options?.max ?? env.RATE_LIMIT_MAX;
@@ -38,7 +45,8 @@ export function rateLimit(options?: {
   sweep.unref();
 
   return (req, _res, next) => {
-    const key = `${options?.keyPrefix ?? 'global'}:${req.ip ?? 'unknown'}`;
+    const identity = options?.key ? options.key(req) : (req.ip ?? 'unknown');
+    const key = `${options?.keyPrefix ?? 'global'}:${identity}`;
     const now = Date.now();
     const bucket = buckets.get(key);
 

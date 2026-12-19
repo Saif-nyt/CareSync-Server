@@ -13,6 +13,7 @@ export {
   type AuthContext,
 } from './auth.middleware.js';
 export { errorHandler, normalizeError } from './error-handler.js';
+export { mongoRateLimit, type MongoRateLimitOptions } from './mongo-rate-limit.js';
 export { notFoundHandler } from './not-found.js';
 export { rateLimit } from './rate-limit.js';
 export { validate, validatedBody, validatedQuery } from './validate.js';

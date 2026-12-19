@@ -36,6 +36,7 @@ import { healthRoutes } from './src/routes/health.routes.js';
 import { adminRoutes } from './src/modules/admin/index.js';
 import { analyticsRoutes } from './src/modules/analytics/index.js';
 import { appointmentRoutes } from './src/modules/appointments/index.js';
+import { assistantRoutes } from './src/modules/assistant/index.js';
 import { clinicRoutes } from './src/modules/clinics/index.js';
 import { contactRoutes } from './src/modules/contact/index.js';
 import { departmentRoutes } from './src/modules/departments/index.js';
@@ -159,6 +160,7 @@ export function createApp(): Express {
   app.use('/api/records', recordRoutes);
   app.use('/api/profile', profileRoutes);
   app.use('/api/contact', contactRoutes);
+  app.use('/api/assistant', assistantRoutes);
   app.use('/api/admin', adminRoutes);
 
   // Unmatched routes → 404, then all errors → central handler.
@@ -215,6 +217,13 @@ async function startServer(): Promise<void> {
     logger.info(
       `Stripe payments: ${env.stripeEnabled ? 'enabled' : 'not configured'} · webhook: ${
         env.stripeWebhookEnabled ? 'configured' : 'not configured'
+      }`,
+    );
+    logger.info(
+      `AI assistant:    ${
+        env.geminiEnabled
+          ? `enabled (model=${env.geminiModel}, thinking=${env.geminiThinkingLevel})`
+          : 'not configured (GEMINI_API_KEY missing)'
       }`,
     );
   });

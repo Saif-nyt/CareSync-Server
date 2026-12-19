@@ -14,11 +14,18 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
+    "test:assistant": "node --import tsx --test tests/assistant/*.test.ts",
+    "test:assistant:unit": "node --import tsx --test tests/assistant/assistant.unit.test.ts",
+    "test:assistant:e2e": "node --import tsx --test tests/assistant/assistant.e2e.test.ts",
     "verify:payments": "node scripts/verify-payments.mjs",
     "seed:doctors": "tsx scripts/seed-doctors.ts",
     "stripe:listen": "node scripts/stripe-listen.mjs",
     "verify:doctor-fixtures": "node scripts/verify-doctor-fixtures.mjs",
     "verify:availability-browser": "node scripts/verify-availability-browser.mjs",
+    "verify:assistant-browser": "node scripts/verify-assistant-browser.mjs",
+    "verify:assistant-live": "node scripts/verify-assistant-live.mjs",
+    "test:assistant:audit": "node --import tsx --test tests/assistant/assistant.audit.unit.test.ts tests/assistant/assistant.audit.e2e.test.ts",
     "verify:doctors": "node scripts/verify-doctors.mjs"
   },
   "keywords": [
@@ -29,6 +36,7 @@
   ],
   "dependencies": {
     "@better-auth/mongo-adapter": "^1.7.30",
+    "@google/genai": "^3.12.0",
     "better-auth": "^1.7.30",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

@@ -112,6 +112,25 @@ export async function ensureIndexes(): Promise<void> {
 
     // Webhook idempotency: the Stripe event id is the document `_id`.
     database.collection(COLLECTIONS.paymentWebhookEvents).createIndex({ status: 1, receivedAt: -1 }),
+
+    // AI Health Assistant — conversations are private to their owner and are
+    // removed automatically by MongoDB's TTL monitor after the retention window.
+    database.collection(COLLECTIONS.assistantConversations).createIndex({ userId: 1, updatedAt: -1 }),
+    database
+      .collection(COLLECTIONS.assistantConversations)
+      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    database.collection(COLLECTIONS.assistantMessages).createIndex({ conversationId: 1, createdAt: 1 }),
+    database.collection(COLLECTIONS.assistantMessages).createIndex({ userId: 1, createdAt: -1 }),
+    database
+      .collection(COLLECTIONS.assistantMessages)
+      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+
+    // Shared fixed-window rate-limit buckets (used for per-user assistant
+    // limits so the quota is atomic across serverless instances). TTL cleanup
+    // is best-effort; logical window expiry is enforced by the bucket id.
+    database
+      .collection(COLLECTIONS.rateLimitBuckets)
+      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
   ]);
 
   logger.info('Database indexes ensured.');

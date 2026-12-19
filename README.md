@@ -106,8 +106,13 @@ characters, at least one uppercase and one lowercase letter).
   pending, failed, cancelled, expired and refunded transactions are excluded.
 - **Profile & support** — account profile updates, avatar uploads via ImgBB when configured, saved
   specialists, contact/support tickets with admin resolution, and an append-only audit log.
-- **Not included in this build** — the AI health assistant is intentionally deferred; no mock AI
-  data is generated.
+- **AI Health Assistant** — authenticated patients chat with CareSync's AI Health Assistant from
+  `/assistant`. The Express API calls Google Gemini through the official `@google/genai` SDK
+  (Interactions API, default model `gemini-helium`) with CareSync's system instructions, bounded
+  stateless conversation history, per-user rate limits, timeouts and bounded retries. Conversations
+  are private to their owner, stored in MongoDB with a 30-day TTL and can be deleted by the owner.
+  Potential emergencies receive deterministic, immediate emergency guidance on the server without
+  calling Gemini. The Gemini key stays server-side; see [AI Health Assistant](#ai-health-assistant).
 
 ---
 
@@ -133,16 +138,83 @@ All application responses use the envelope `{ success, message, data }`. Better 
 | Profile | `/api/profile` | `GET /me`, `PATCH /`, `POST /avatar`, `GET/POST/DELETE /saved` |
 | Analytics | `/api/analytics` | `GET /operator`, `GET /platform` |
 | Contact | `/api/contact` | `POST /` public submission; `GET /`, `PATCH /:id` admin inbox |
+| AI Assistant | `/api/assistant` | `POST /chat` (message + optional `conversationId`), `GET /conversations`, `GET /conversations/:id`, `DELETE /conversations/:id` — authenticated, owner-scoped |
 | Admin | `/api/admin` | `GET/POST` doctors verification, `GET/POST` clinics verification, users roles/suspend/reactivate, `GET /audit-logs`, `GET/PATCH` reviews moderation |
+
+### AI Health Assistant
+
+- **Provider and API** — Google Gemini through the official `@google/genai` SDK (`^3.12.0`) using
+  the **Interactions API** (`ai.interactions.create`, GA and recommended for new projects). The
+  model comes from `GEMINI_MODEL` (code default `gemini-helium`). Both `gemini-helium` and
+  `gemini-3.5-flash-lite` are current official models supported on the Interactions API.
+  **Production quota note:** on the Gemini **Free Tier**, `gemini-helium` is limited to
+  **20 requests/day** per project (Google returned `429` with that limit during live verification),
+  so the deployed environment sets `GEMINI_MODEL=gemini-3.5-flash-lite`; enable billing or increase
+  quota before switching back to `gemini-helium`. See
+  <https://ai.google.dev/gemini-api/docs/choosing-a-model> and
+  <https://ai.google.dev/gemini-api/docs/rate-limits>.
+- **Stateless, privacy-conscious conversations** — requests set `store: false`, so Gemini does not
+  retain chats for server-side state. CareSync stores each conversation and its messages in MongoDB
+  keyed by user, sends only the last 12 turns / 12,000 characters of context, and preserves the
+  provider's model steps (including thought signatures) so stateless multi-turn reasoning stays
+  correct. `assistantConversations` and `assistantMessages` documents expire through a 30-day TTL
+  index (`AI_CONVERSATION_RETENTION_DAYS`).
+- **Emergency safety net** — before any Gemini call, a deterministic keyword/pattern screener
+  detects potentially urgent symptoms (chest pain, severe breathing difficulty, stroke signs,
+  severe bleeding, loss of consciousness, seizure, suicidal intent/self-harm) across English,
+  common English misspellings, Bangla (Bengali script) and common Banglish transliterations, and
+  returns immediate emergency guidance with the target-region numbers for Bangladesh: **999**
+  (National Emergency Service, including ambulance) and **16263** (Shastho Batayon national health
+  line). It ignores explicit negations and historical mentions, and still answers when
+  `GEMINI_API_KEY` is missing or Gemini is unavailable. This is conservative keyword screening —
+  **not clinical triage**, and it cannot reliably diagnose or exclude an emergency.
+- **Patient-only access** — `/api/assistant/*` requires authentication and `role === "USER"`;
+  operator and admin accounts receive `403`. Conversations are scoped by `userId` on every read,
+  continuation and delete; a non-owner receives `404` (no conversation enumeration).
+- **Safety and abuse controls** — the system instruction forbids diagnosis, prescribing, changing
+  prescribed medication and guaranteeing outcomes; safety settings are left at Gemini's defaults;
+  request bodies are strict (`message` + optional `conversationId` only), so browsers cannot inject
+  system instructions, models or generation config. The chat limit (`AI_RATE_LIMIT_MAX` per
+  `AI_RATE_LIMIT_WINDOW_MS` per authenticated user) uses an atomic MongoDB-backed fixed-window
+  counter (`rateLimitBuckets`, TTL-indexed) so separate serverless/Vercel instances share one quota
+  and concurrent requests cannot bypass it; `429` responses include `Retry-After`. The existing
+  in-memory IP/global/auth limiter is unchanged and still applies to other routes.
+  `GEMINI_TIMEOUT_MS` bounds each attempt and `GEMINI_MAX_RETRIES` bounds retries for transient
+  failures only (429/5xx/network/timeout) with exponential backoff and jitter. Logs contain error
+  classifications and status codes only — never API keys, prompts or medical content.
+- **Privacy guarantees and limits** — conversations and messages are stored in MongoDB with
+  `userId` ownership fields and a 30-day `expiresAt` TTL index; deleting a conversation removes
+  its messages first and then the conversation document. MongoDB TTL deletion is asynchronous
+  (the TTL monitor typically runs about once a minute), so expired documents may persist briefly
+  after `expiresAt` until the monitor runs, and message documents therefore have their own TTL plus
+  owner-scoped queries. `store: false` opts out of Gemini's provider-side interaction storage, but
+  prompts are still processed by Google under the Gemini API terms. This implementation is not a
+  regulatory compliance certification (e.g. HIPAA/GDPR); database access controls, network
+  isolation and encryption at rest depend on the deployment environment and require separate
+  assessment.
+- **Errors** — `400` invalid input, `401` unauthenticated, `403` non-patient account, `404`
+  conversation not found or not owned, `422` `SAFETY_BLOCKED`, `429` rate limit (CareSync or
+  Gemini), `502` `AI_INVALID_RESPONSE`, `503` `AI_NOT_CONFIGURED` / `AI_UNAVAILABLE`, `504`
+  `AI_TIMEOUT`. Provider failures never return an empty `200`; provider errors are normalised to
+  static client messages without provider internals, API keys or prompts.
+- **Chat request / response** — `POST /api/assistant/chat`
+  ```json
+  { "conversationId": "optional-existing-id", "message": "What does a blood pressure reading mean?" }
+  ```
+  responds with the standard envelope where `data` is
+  `{ conversation, messages: [userMessage, assistantMessage], emergency }`. Assistant messages
+  include `kind: "standard" | "emergency"`. Provider steps and user ids are never returned.
 
 ### Authorization model
 
-- `USER` — patients: own appointments, records, profile, reviews and saved specialists.
+- `USER` — patients: own appointments, records, profile, reviews, saved specialists and AI Health
+  Assistant conversations.
 - `OPERATOR` — doctors and clinics. Doctors manage slots, queue and clinical records for their own
   appointments. Clinics manage only their clinic profile; clinical records remain restricted.
+  The AI Health Assistant is patient-only (`403`).
 - `ADMIN` — verification queues, user management, departments, appointments oversight, review
   moderation, support inbox, audit log and platform analytics. Admins cannot change or suspend
-  their own account from these endpoints.
+  their own account from these endpoints. The AI Health Assistant is patient-only (`403`).
 - **Better Auth JWT** — the JWT plugin issues standards-compliant JWTs verifiable through
   `GET /api/auth/jwks`; the browser app primarily uses the signed httpOnly session cookie with
   `credentials: "include"`.
@@ -186,8 +258,16 @@ cp .env.example .env
 | `PAYMENT_CURRENCY` | No | `usd` | Stripe presentment currency (Stripe does not process BDT) |
 | `PAYMENT_FEE_CURRENCY` | No | `BDT` | Currency of appointment fees stored in MongoDB |
 | `PAYMENT_FX_RATE` | No | `1` | BDT per 1 unit of `PAYMENT_CURRENCY` used when creating a Checkout Session |
+| `GEMINI_API_KEY` | For AI chat | — | Gemini API key from <https://aistudio.google.com/apikey>; server-side only. Blank returns `503 AI_NOT_CONFIGURED` for normal chat (emergency guidance still works) |
+| `GOOGLE_API_KEY` | No | — | Fallback env name for the Gemini key (`GEMINI_API_KEY` takes precedence) |
+| `GEMINI_MODEL` | No | `gemini-helium` | Gemini model ID used with the Interactions API. Production sets `gemini-3.5-flash-lite` because `gemini-helium` is capped at 20 requests/day on the Free Tier |
+| `GEMINI_THINKING_LEVEL` | No | `low` | `minimal` \| `low` \| `medium` \| `high` \| `xhigh` |
+| `GEMINI_TIMEOUT_MS`, `GEMINI_MAX_RETRIES` | No | `20000`, `1` | Per-attempt timeout and bounded retries for transient Gemini failures |
+| `AI_RATE_LIMIT_WINDOW_MS`, `AI_RATE_LIMIT_MAX` | No | `60000`, `20` | Per-authenticated-user chat rate limit |
+| `AI_CONVERSATION_RETENTION_DAYS` | No | `30` | Days before MongoDB TTL removes a conversation and its messages |
 
-Never commit `.env`; only `.env.example` belongs in git.
+Never commit `.env`; only `.env.example` belongs in git. Never put `GEMINI_API_KEY` in a
+`NEXT_PUBLIC_*` variable or in the frontend project: all Gemini calls go through this API.
 
 ### 3. Run the API
 
@@ -232,7 +312,29 @@ npm run verify:payments             # Stripe payment lifecycle checks (142 asser
 npm run verify:doctors              # isolated catalogue integrity checks (71 assertions)
 npm run verify:doctor-fixtures      # isolated fixture import, availability & booking checks
 npm run verify:availability-browser # local browser test: doctor pages + UI booking (Chrome + dev servers)
+npm run test:assistant              # AI assistant unit + end-to-end tests (mock Gemini, no API key needed)
+npm run test:assistant:audit        # audit follow-ups: emergency matrix, 16-message history, shared limiter
+npm run verify:assistant-browser    # AI assistant real-browser test (Chrome + built frontend + mock Gemini)
+npm run verify:assistant-live       # real Gemini API request using the configured backend key (SKIPPED if absent)
 ```
+
+`npm run test:assistant` runs `test:assistant:unit` (provider errors/retries/timeouts, emergency
+screener, prompt/schema injection checks, history builder, service ownership),
+`test:assistant:e2e` (real Express API + dedicated throwaway MongoDB database + real
+`@google/genai` SDK pointed at a local mock Gemini endpoint: auth, validation, multi-turn history,
+isolation, safety blocks, retries, timeouts, rate limiting, missing key, no secret leakage), and
+`test:assistant:audit` (16-user-message stateless continuity, patient-only RBAC, TTL indexes,
+deletion cleanup, cross-instance concurrent rate-limit atomicity and expiry, expanded emergency
+detection matrix). These tests require a reachable local MongoDB from `MONGODB_URI` and never call
+the real Gemini API.
+`npm run verify:assistant-browser` additionally requires built frontend assets
+(`cd ../frontend/caresync && npm run build`), free ports 5001/3000 and a local Chrome/Chromium
+(override with `CHROME_PATH`); it starts its own API, frontend and mock Gemini, then cleans up.
+`npm run verify:assistant-live` performs real two-turn Gemini requests through the API using the
+configured backend key (Turn 1 asks for a specific phrase, Turn 2 follows up on “that specialist”),
+verifies persistence and auth/ownership, deletes the test conversation, and prints `SKIPPED`
+(exit 0) if no key is configured — it never prints the key. To run it against the deployed backend:
+`CARESYNC_TEST_EMAIL=<patient-email> CARESYNC_TEST_PASSWORD=<password> npm run verify:assistant-live -- --base-url https://care-sync-server-gcg4.vercel.app`.
 
 The sample-doctor importer also generates 21 future, non-overlapping 30-minute slots per
 fixture doctor across the next seven working days (Asia/Dhaka), using the same slot schema and
@@ -303,6 +405,7 @@ Assignment 10/
 │   │   ├── admin/                # verification queues, users, clinics, audit, review moderation
 │   │   ├── analytics/            # operator and platform aggregation pipelines
 │   │   ├── appointments/         # booking, listing, cancellation and status transitions
+│   │   ├── assistant/            # AI Health Assistant: Gemini client, history, emergency screener, routes
 │   │   ├── clinics/              # clinic profiles, public directory, admin verification support
 │   │   ├── contact/              # support ticket submission and admin inbox
 │   │   ├── departments/          # department CRUD with reference-data seeding
@@ -315,7 +418,8 @@ Assignment 10/
 │   ├── services/                 # audit trail, account provisioning, startup seeding
 │   ├── types/                    # roles, provider types, verification states
 │   └── utils/                    # ApiError, response envelopes, pagination, logger
-├── scripts/                      # verify-api.sh, verify-booking.sh, verify-payments.mjs
+├── scripts/                      # verification scripts (API, booking, payments, assistant, browser)
+├── tests/assistant/              # AI assistant unit + end-to-end tests (node:test + tsx)
 ├── docs/                         # requirements, compliance matrix, git commit tracker
 ├── .env.example
 └── package.json
