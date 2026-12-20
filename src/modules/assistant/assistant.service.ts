@@ -11,6 +11,7 @@ import { logger, newId } from '../../utils/index.js';
 import { ApiError } from '../../utils/api-error.js';
 import { listDepartments } from '../departments/departments.service.js';
 import { buildSystemInstruction } from './assistant.prompt.js';
+import { findRecommendedSpecialists, matchDepartments } from './assistant.recommendations.js';
 import { buildHistorySteps } from './assistant.history.js';
 import { mongoAssistantRepository, type AssistantRepository } from './assistant.repository.js';
 import type { SendMessageInput } from './assistant.schema.js';
@@ -23,6 +24,7 @@ import {
   type AssistantMessageDocument,
   type AssistantMessageDto,
   type DepartmentReference,
+  type RecommendedSpecialist,
 } from './assistant.types.js';
 import { screenForEmergency } from './emergency.js';
 import {
@@ -35,6 +37,8 @@ export interface AssistantServiceDependencies {
   provider?: GeminiProvider;
   repository?: AssistantRepository;
   departmentLoader?: () => Promise<DepartmentReference[]>;
+  /** Finds verified, bookable specialists for the matched departments. */
+  specialistFinder?: (departments: DepartmentReference[]) => Promise<RecommendedSpecialist[]>;
   now?: () => Date;
   retentionDays?: number;
 }
@@ -76,6 +80,9 @@ function toMessageDto(document: AssistantMessageDocument): AssistantMessageDto {
     content: document.content,
     kind: document.kind,
     emergency: document.emergency,
+    ...(document.recommendations && document.recommendations.length > 0
+      ? { recommendations: document.recommendations }
+      : {}),
     createdAt: document.createdAt.toISOString(),
   };
 }
@@ -135,6 +142,14 @@ export function createAssistantService(
 ): AssistantService {
   const repository = dependencies.repository ?? mongoAssistantRepository;
   const departmentLoader = dependencies.departmentLoader ?? loadDepartmentReferences;
+  // Unit tests inject a fake provider/repository without a database: only use
+  // the MongoDB-backed catalogue lookup in the real runtime (or when injected).
+  const usesRuntimeDependencies = !dependencies.provider && !dependencies.repository;
+  const specialistFinder =
+    dependencies.specialistFinder ??
+    (usesRuntimeDependencies
+      ? findRecommendedSpecialists
+      : async (): Promise<RecommendedSpecialist[]> => []);
   const now = dependencies.now ?? (() => new Date());
   const retentionDays = dependencies.retentionDays ?? env.aiConversationRetentionDays;
 
@@ -164,6 +179,7 @@ export function createAssistantService(
     let assistantContent: string;
     let kind: AssistantMessageDocument['kind'] = 'standard';
     let providerSteps: AssistantMessageDocument['providerSteps'];
+    let recommendations: RecommendedSpecialist[] | undefined;
 
     if (emergency.emergency) {
       // Deterministic safety net: no provider call, no delay.
@@ -192,6 +208,24 @@ export function createAssistantService(
         });
         assistantContent = reply.text;
         providerSteps = reply.steps.length > 0 ? reply.steps : undefined;
+
+        // Ground specialist suggestions in the real catalogue for standard
+        // (never emergency) replies. A department mentioned in the reply is
+        // preferred; otherwise a department named in the patient's message is
+        // used. Failures never affect the health guidance itself.
+        try {
+          const mentionedInReply = matchDepartments(assistantContent, departments);
+          const matchedDepartments =
+            mentionedInReply.length > 0
+              ? mentionedInReply
+              : matchDepartments(input.message, departments);
+          if (matchedDepartments.length > 0) {
+            const specialists = await specialistFinder(matchedDepartments);
+            if (specialists.length > 0) recommendations = specialists;
+          }
+        } catch {
+          recommendations = undefined;
+        }
       } catch (error) {
         if (error instanceof GeminiProviderError) {
           // Log classification only — never the key, prompt or medical content.
@@ -253,6 +287,7 @@ export function createAssistantService(
       kind,
       emergency: kind === 'emergency',
       ...(providerSteps ? { providerSteps } : {}),
+      ...(recommendations && recommendations.length > 0 ? { recommendations } : {}),
       createdAt: assistantTimestamp,
       expiresAt: addDays(assistantTimestamp, retentionDays),
     };

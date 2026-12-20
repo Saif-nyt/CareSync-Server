@@ -2,7 +2,7 @@
   "name": "caresync-api",
   "version": "0.1.0",
   "private": true,
-  "description": "CareSync API — backend for the Next-Gen Telehealth & Specialist Care Booking Platform",
+  "description": "CareSync API \u2014 backend for the Next-Gen Telehealth & Specialist Care Booking Platform",
   "license": "UNLICENSED",
   "type": "module",
   "main": "dist/index.js",
@@ -26,7 +26,8 @@
     "verify:assistant-browser": "node scripts/verify-assistant-browser.mjs",
     "verify:assistant-live": "node scripts/verify-assistant-live.mjs",
     "test:assistant:audit": "node --import tsx --test tests/assistant/assistant.audit.unit.test.ts tests/assistant/assistant.audit.e2e.test.ts",
-    "verify:doctors": "node scripts/verify-doctors.mjs"
+    "verify:doctors": "node scripts/verify-doctors.mjs",
+    "verify:features": "node scripts/verify-features.mjs"
   },
   "keywords": [
     "caresync",
@@ -44,6 +45,7 @@
     "helmet": "^9.0.0",
     "mongodb": "^7.10.1",
     "morgan": "^1.12.1",
+    "pdf-lib": "^1.17.1",
     "stripe": "^23.4.0",
     "zod": "^4.6.7"
   },

@@ -47,6 +47,7 @@ import {
   stripeWebhookRoutes,
 } from './src/modules/payments/index.js';
 import { profileRoutes } from './src/modules/profile/index.js';
+import { publicRoutes } from './src/modules/public/index.js';
 import { recordRoutes } from './src/modules/records/index.js';
 import { reviewRoutes } from './src/modules/reviews/index.js';
 import { slotRoutes } from './src/modules/slots/index.js';
@@ -127,6 +128,11 @@ export function createApp(): Express {
   // ---------------------------------------------------------------------------
   app.use('/api/webhooks/stripe', stripeWebhookRoutes);
 
+  // Consultation notes may carry up to two small clinical attachments (base64
+  // JSON). Parse that single route with a larger body limit BEFORE the global
+  // parser; every other route keeps the strict 1 MB limit.
+  app.use('/api/records/consultation-note', express.json({ limit: '4mb' }));
+
   // Body parsing comes AFTER the auth handler and the Stripe webhook route.
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
@@ -156,6 +162,7 @@ export function createApp(): Express {
   app.use('/api/appointments', appointmentRoutes);
   app.use('/api/payments', paymentRoutes);
   app.use('/api/analytics', analyticsRoutes);
+  app.use('/api/public', publicRoutes);
   app.use('/api/reviews', reviewRoutes);
   app.use('/api/records', recordRoutes);
   app.use('/api/profile', profileRoutes);

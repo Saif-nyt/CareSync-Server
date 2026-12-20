@@ -36,6 +36,12 @@ export interface DoctorDocument {
   verificationNotes?: string | null;
   /** Admin-only: uploaded licence / certificate references. */
   credentials: CredentialDocument[];
+  /**
+   * Public visibility of the verification badge (defaults to true once the
+   * profile is VERIFIED). Toggled only by administrators through a dedicated
+   * control; never changes `verificationStatus` itself.
+   */
+  badgeVisible?: boolean;
   /** Mirrors the owning user's status so search can filter without a join. */
   accountStatus: 'ACTIVE' | 'SUSPENDED';
   /**
@@ -69,7 +75,10 @@ export const doctorProfileSchema = z.object({
   area: z.string().trim().min(2).max(80),
   modes: z.array(z.enum(CONSULTATION_MODES)).min(1),
   languages: z.array(z.string().trim().min(2).max(40)).min(1).max(6),
-  clinicId: z.string().trim().max(80).optional().nullable(),
+  // NOTE: `clinicId` is intentionally NOT self-service. Clinic affiliation is
+  // assigned by an administrator (PATCH /api/admin/doctors/:id/clinic) to a
+  // verified, active clinic, so a practitioner cannot assign themselves to an
+  // arbitrary clinic.
   imageUrl: z.url().max(500).optional().nullable(),
 });
 

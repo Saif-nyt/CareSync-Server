@@ -7,6 +7,8 @@ import {
   getPublicDoctorBySlugOrId,
   listPublicDoctorIds,
 } from '../doctors/doctors.service.js';
+import { getClinicById } from '../clinics/clinics.service.js';
+import type { ClinicDocument } from '../clinics/clinics.schema.js';
 import {
   combineDateTime,
   formatPracticeDate,
@@ -48,6 +50,59 @@ async function requireOwnDoctor(userId: string) {
     throw ApiError.badRequest('Create your practitioner profile before adding availability.');
   }
   return doctor;
+}
+
+async function resolveAuthorizedClinicId(
+  doctor: { _id: string; userId: string; clinicId?: string | null },
+  clinicId: string | null | undefined,
+): Promise<string | null> {
+  const trimmed = typeof clinicId === 'string' ? clinicId.trim() : '';
+  if (!trimmed) return null;
+
+  const clinic = await getClinicById(trimmed);
+  if (!clinic) {
+    throw ApiError.badRequest('The selected clinic does not exist.');
+  }
+
+  // Authorised only when the clinic is the practitioner's admin-assigned
+  // affiliation (trusted stored value) or is owned by the same operator
+  // account. A clinicId supplied by a client in the slot request is never
+  // treated as proof of affiliation.
+  const authorised = clinic.userId === doctor.userId || doctor.clinicId === trimmed;
+  if (!authorised) {
+    throw ApiError.forbidden('You can only assign availability to a clinic you are authorised to use.');
+  }
+  if (clinic.accountStatus !== 'ACTIVE' || clinic.verificationStatus !== 'VERIFIED') {
+    throw ApiError.badRequest('Only approved, active clinics can be selected for availability.');
+  }
+  return clinic._id;
+}
+
+/** Clinics the calling doctor may attach to availability (verified + active only). */
+export async function listClinicAffiliations(userId: string): Promise<
+  Array<{ _id: string; name: string; city: string; area?: string | null }>
+> {
+  const doctor = await getDoctorByUserId(userId);
+  if (!doctor) return [];
+
+  const filter: Filter<ClinicDocument> = {
+    $or: [{ userId: doctor.userId }, ...(doctor.clinicId ? [{ _id: doctor.clinicId }] : [])],
+    verificationStatus: 'VERIFIED',
+    accountStatus: 'ACTIVE',
+  };
+
+  const clinics = await db()
+    .collection<ClinicDocument>(COLLECTIONS.clinics)
+    .find(filter)
+    .sort({ name: 1 })
+    .toArray();
+
+  return clinics.map((clinic) => ({
+    _id: clinic._id,
+    name: clinic.name,
+    city: clinic.city,
+    area: clinic.area ?? null,
+  }));
 }
 
 async function assertNoOverlap(
@@ -93,13 +148,17 @@ export async function createSlot(userId: string, input: CreateSlotInput): Promis
 
   await assertNoOverlap(doctor._id, startAt, endAt);
 
+  // Clinic affiliation is optional (independent practitioners) and is only
+  // accepted for a verified, active clinic the operator is authorised to use.
+  const clinicId = await resolveAuthorizedClinicId(doctor, input.clinicId);
+
   const now = new Date();
   const document: SlotDocument = {
     _id: newId(),
     doctorId: doctor._id,
     doctorUserId: doctor.userId,
     doctorName: doctor.name,
-    clinicId: input.clinicId ?? null,
+    clinicId,
     departmentSlug: doctor.departmentSlug,
     startAt,
     endAt,
@@ -158,9 +217,24 @@ export async function updateSlot(userId: string, slotId: string, input: UpdateSl
 
   await assertNoOverlap(doctor._id, startAt, endAt, slot._id);
 
+  // `clinicId` is re-validated only when the caller supplies it; null clears it.
+  const nextClinicId =
+    input.clinicId === undefined
+      ? slot.clinicId ?? null
+      : await resolveAuthorizedClinicId(doctor, input.clinicId);
+
   const updated = await collection().findOneAndUpdate(
     { _id: slot._id },
-    { $set: { startAt, endAt, fee: input.fee ?? slot.fee, mode: input.mode ?? slot.mode, clinicId: input.clinicId ?? slot.clinicId, updatedAt: new Date() } },
+    {
+      $set: {
+        startAt,
+        endAt,
+        fee: input.fee ?? slot.fee,
+        mode: input.mode ?? slot.mode,
+        clinicId: nextClinicId,
+        updatedAt: new Date(),
+      },
+    },
     { returnDocument: 'after' },
   );
 

@@ -5,6 +5,7 @@ import { asyncHandler } from '../../utils/index.js';
 import {
   createSlotController,
   deleteSlotController,
+  getClinicAffiliationsController,
   getSlots,
   updateSlotController,
 } from './slots.controller.js';
@@ -13,6 +14,14 @@ import { createSlotSchema, slotQuerySchema, updateSlotSchema } from './slots.sch
 export const slotRoutes: Router = Router();
 
 slotRoutes.get('/', optionalAuth, validate({ query: slotQuerySchema }), asyncHandler(getSlots));
+
+// Caller-scoped: verified, active clinics the authenticated doctor may assign.
+slotRoutes.get(
+  '/me/affiliations',
+  requireAuth,
+  requireRole('OPERATOR', 'ADMIN'),
+  asyncHandler(getClinicAffiliationsController),
+);
 slotRoutes.get('/doctor/:doctorId', validate({ query: slotQuerySchema }), asyncHandler(getSlots));
 
 slotRoutes.post(

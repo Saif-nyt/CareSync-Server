@@ -4,6 +4,7 @@ import { requireAdmin, requireAuth, requireRole, validate } from '../../middlewa
 import { asyncHandler } from '../../utils/index.js';
 import {
   createCheckoutController,
+  downloadInvoiceController,
   getAppointmentPaymentsController,
   getPaymentConfigController,
   getPaymentController,
@@ -52,5 +53,8 @@ paymentRoutes.get(
   '/appointment/:appointmentId',
   asyncHandler(getAppointmentPaymentsController),
 );
+
+// Downloadable PDF invoice generated from the verified payment document.
+paymentRoutes.get('/:id/invoice', asyncHandler(downloadInvoiceController));
 
 paymentRoutes.get('/:id', asyncHandler(getPaymentController));

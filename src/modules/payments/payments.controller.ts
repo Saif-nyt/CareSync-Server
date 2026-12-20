@@ -4,6 +4,8 @@ import Stripe from 'stripe';
 import { env } from '../../config/index.js';
 import { authOf, validatedBody, validatedQuery } from '../../middlewares/index.js';
 import { logger, sendSuccess } from '../../utils/index.js';
+import { getDoctorById } from '../doctors/doctors.service.js';
+import { generatePaymentInvoicePdf } from './invoice.js';
 import type {
   AdminPaymentListQuery,
   PaymentCheckoutInput,
@@ -73,6 +75,20 @@ export async function getPaymentController(req: Request, res: Response): Promise
   const auth = authOf(req);
   const payment = await getPaymentById(String(req.params.id), auth);
   sendSuccess(res, { statusCode: 200, message: 'Payment', data: payment });
+}
+
+/** `GET /api/payments/:id/invoice` — downloadable PDF invoice (owner, doctor, admin). */
+export async function downloadInvoiceController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const payment = await getPaymentById(String(req.params.id), auth);
+  const doctor = await getDoctorById(payment.doctorId);
+  const bytes = await generatePaymentInvoicePdf({ payment, doctor });
+
+  const safeRef = payment.bookingRef.replace(/[^A-Za-z0-9_-]/g, '');
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="CareSync-Invoice-${safeRef}.pdf"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.status(200).send(Buffer.from(bytes));
 }
 
 /** `GET /api/payments/admin` — admin transaction audit. */

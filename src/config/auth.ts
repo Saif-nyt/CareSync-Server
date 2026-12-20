@@ -51,6 +51,51 @@ function assertPasswordPolicy(password: unknown): void {
   }
 }
 
+const PROFILE_IMAGE_URL_MESSAGE =
+  'Profile image URL must be a valid http(s) image link (max 500 characters).';
+
+/**
+ * Optional profile image URL validation (server-side, for sign-up and any
+ * Better Auth user update). Only absolute http(s) URLs are accepted — no
+ * `javascript:`, `data:` or credentialed URLs. An empty value clears it.
+ */
+function normalizedProfileImageUrl(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') {
+    throw new APIError('BAD_REQUEST', { message: PROFILE_IMAGE_URL_MESSAGE });
+  }
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  if (trimmed.length > 500) {
+    throw new APIError('BAD_REQUEST', { message: PROFILE_IMAGE_URL_MESSAGE });
+  }
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new APIError('BAD_REQUEST', { message: PROFILE_IMAGE_URL_MESSAGE });
+  }
+
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new APIError('BAD_REQUEST', { message: PROFILE_IMAGE_URL_MESSAGE });
+  }
+  if (url.username || url.password) {
+    throw new APIError('BAD_REQUEST', { message: PROFILE_IMAGE_URL_MESSAGE });
+  }
+  if (!url.hostname.includes('.') && url.hostname !== 'localhost') {
+    throw new APIError('BAD_REQUEST', { message: PROFILE_IMAGE_URL_MESSAGE });
+  }
+  if (url.pathname === '/' || url.pathname === '') {
+    throw new APIError('BAD_REQUEST', {
+      message: 'Profile image URL must point to an image file (for example https://…/photo.jpg).',
+    });
+  }
+
+  return url.toString();
+}
+
 const socialProviders = env.googleOAuthEnabled
   ? {
       google: {
@@ -216,15 +261,25 @@ export const auth = betterAuth({
           }
 
           const providerType: ProviderType = requested ?? 'PATIENT';
+          const image = normalizedProfileImageUrl((user as Record<string, unknown>).image);
 
           return {
             data: {
               ...user,
+              ...(image !== undefined ? { image } : {}),
               providerType,
               role: resolveRole(providerType),
               verificationStatus: resolveVerificationStatus(providerType),
             },
           };
+        },
+      },
+      update: {
+        before: async (user) => {
+          const candidate = user as Record<string, unknown>;
+          if (!('image' in candidate)) return { data: user };
+          const image = normalizedProfileImageUrl(candidate.image);
+          return { data: { ...candidate, image: image ?? null } };
         },
       },
     },

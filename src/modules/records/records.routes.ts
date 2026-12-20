@@ -33,6 +33,27 @@ export interface SymptomLogDocument {
   recordedAt: Date;
 }
 
+export interface RecordAttachment {
+  id: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface RecordAttachmentDocument extends RecordAttachment {
+  /** MongoDB `_id` (same value as `id`). */
+  _id: string;
+  recordId: string;
+  appointmentId: string;
+  patientId: string;
+  doctorId: string;
+  doctorUserId: string;
+  /** File bytes — stored in MongoDB and served only through the authorised API. */
+  data: Buffer;
+  createdAt: Date;
+}
+
 export interface RecordDocument {
   _id: string;
   appointmentId: string;
@@ -44,7 +65,7 @@ export interface RecordDocument {
   diagnosis: string;
   notes: string;
   followUp?: string | null;
-  attachments: Array<{ label: string; url: string }>;
+  attachments: RecordAttachment[];
   createdAt: Date;
 }
 
@@ -73,12 +94,78 @@ const symptomSchema = z.object({
   notes: z.string().trim().max(1000).optional(),
 });
 
+const ATTACHMENT_MIME_RULES: Record<string, { ext: string[]; magic: number[]; offset?: number }> = {
+  'application/pdf': { ext: ['pdf'], magic: [0x25, 0x50, 0x44, 0x46, 0x2d] },
+  'image/png': { ext: ['png'], magic: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+  'image/jpeg': { ext: ['jpg', 'jpeg'], magic: [0xff, 0xd8, 0xff] },
+  'image/webp': { ext: ['webp'], magic: [0x52, 0x49, 0x46, 0x46] },
+};
+
+const MAX_ATTACHMENT_BYTES = 1_500_000;
+const MAX_ATTACHMENTS_PER_NOTE = 2;
+
+const attachmentInputSchema = z.object({
+  label: z.string().trim().max(80).optional(),
+  fileName: z.string().trim().min(1).max(160),
+  mimeType: z.enum(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']),
+  /** Plain base64 (no data-URL prefix). */
+  dataBase64: z.string().min(1).max(2_400_000),
+});
+
 const noteSchema = z.object({
   appointmentId: z.string().trim().min(1).max(80),
   diagnosis: z.string().trim().min(3).max(300),
   notes: z.string().trim().min(10).max(4000),
   followUp: z.string().trim().max(500).optional(),
+  attachments: z.array(attachmentInputSchema).max(MAX_ATTACHMENTS_PER_NOTE).optional(),
 });
+
+interface ValidatedAttachment {
+  label: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  data: Buffer;
+}
+
+/** File-type allow-list enforced on the decoded bytes, not just the declared MIME. */
+function validateAttachment(input: z.infer<typeof attachmentInputSchema>): ValidatedAttachment {
+  const rule = ATTACHMENT_MIME_RULES[input.mimeType];
+  if (!rule) throw ApiError.badRequest('Attachments must be PDF, PNG, JPEG or WebP files.');
+
+  const cleanedName = input.fileName.replace(/[/\\]/g, '_').replace(/[^\w.\- ]/g, '').trim().slice(0, 120);
+  if (!cleanedName) throw ApiError.badRequest('Attachment file name is not valid.');
+  const ext = cleanedName.includes('.') ? cleanedName.split('.').pop()!.toLowerCase() : '';
+  if (!rule.ext.includes(ext)) {
+    throw ApiError.badRequest(`The file extension does not match the declared type (${input.mimeType}).`);
+  }
+
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(input.dataBase64)) {
+    throw ApiError.badRequest('Attachment content must be valid base64.');
+  }
+  const data = Buffer.from(input.dataBase64, 'base64');
+  if (data.length === 0) throw ApiError.badRequest('Attachment is empty.');
+  if (data.length > MAX_ATTACHMENT_BYTES) {
+    throw ApiError.badRequest('Each attachment must be 1.5 MB or smaller.');
+  }
+
+  const magicOk = rule.magic.every((byte, index) => data[index] === byte);
+  let extraOk = true;
+  if (input.mimeType === 'image/webp') {
+    extraOk = data.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  if (!magicOk || !extraOk) {
+    throw ApiError.badRequest('The attachment content does not match its declared file type.');
+  }
+
+  return {
+    label: input.label?.trim() || cleanedName,
+    fileName: cleanedName,
+    mimeType: input.mimeType,
+    size: data.length,
+    data,
+  };
+}
 
 const prescriptionSchema = z.object({
   appointmentId: z.string().trim().min(1).max(80),
@@ -197,8 +284,44 @@ async function createNote(req: Request, res: Response): Promise<void> {
     throw ApiError.forbidden('Clinical notes are disabled for demo practitioner profiles.');
   }
 
+  // Validate every attachment before anything is written.
+  const validated = (body.attachments ?? []).map(validateAttachment);
+  const totalBytes = validated.reduce((sum, item) => sum + item.size, 0);
+  if (totalBytes > 2_500_000) {
+    throw ApiError.badRequest('Attachments for one note must total 2.5 MB or less.');
+  }
+
+  const now = new Date();
+  const recordId = newId();
+  const attachments: RecordAttachment[] = [];
+  const attachmentDocs: RecordAttachmentDocument[] = validated.map((item) => {
+    const id = newId();
+    attachments.push({
+      id,
+      label: item.label,
+      fileName: item.fileName,
+      mimeType: item.mimeType,
+      size: item.size,
+    });
+    return {
+      _id: id,
+      id,
+      recordId,
+      appointmentId: appointment._id,
+      patientId: appointment.patientId,
+      doctorId: appointment.doctorId,
+      doctorUserId: appointment.doctorUserId,
+      label: item.label,
+      fileName: item.fileName,
+      mimeType: item.mimeType,
+      size: item.size,
+      data: item.data,
+      createdAt: now,
+    };
+  });
+
   const document: RecordDocument = {
-    _id: newId(),
+    _id: recordId,
     appointmentId: appointment._id,
     patientId: appointment.patientId,
     doctorId: appointment.doctorId,
@@ -207,12 +330,55 @@ async function createNote(req: Request, res: Response): Promise<void> {
     diagnosis: body.diagnosis,
     notes: body.notes,
     followUp: body.followUp ?? null,
-    attachments: [],
-    createdAt: new Date(),
+    attachments,
+    createdAt: now,
   };
 
+  if (attachmentDocs.length > 0) {
+    await db()
+      .collection<RecordAttachmentDocument>(COLLECTIONS.recordAttachments)
+      .insertMany(attachmentDocs);
+  }
   await db().collection<RecordDocument>(COLLECTIONS.records).insertOne(document);
   sendSuccess(res, { statusCode: 201, message: 'Consultation note saved', data: document });
+}
+
+/**
+ * Authenticated attachment download. Only the patient who owns the record, the
+ * practitioner who authored it, or an administrator may read the file. Other
+ * callers receive 404 so attachment ids cannot be enumerated. Files are never
+ * exposed through a public URL or bucket.
+ */
+async function downloadAttachment(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const attachment = await db()
+    .collection<RecordAttachmentDocument>(COLLECTIONS.recordAttachments)
+    .findOne({ _id: String(req.params.id) });
+
+  if (!attachment) throw ApiError.notFound('Attachment not found.');
+
+  const isPatient = attachment.patientId === auth.userId;
+  const isAuthor = attachment.doctorUserId === auth.userId;
+  const isAdmin = auth.role === 'ADMIN';
+  if (!isPatient && !isAuthor && !isAdmin) {
+    throw ApiError.notFound('Attachment not found.');
+  }
+
+  const safeName = attachment.fileName.replace(/["\r\n]/g, '_');
+  // The MongoDB driver returns stored buffers as BSON Binary objects.
+  const raw: unknown = attachment.data;
+  const data = Buffer.isBuffer(raw)
+    ? raw
+    : raw instanceof Uint8Array
+      ? Buffer.from(raw)
+      : Buffer.from((raw as { buffer?: Uint8Array }).buffer ?? []);
+
+  res.setHeader('Content-Type', attachment.mimeType);
+  res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Length', String(data.length));
+  res.status(200).send(data);
 }
 
 async function createPrescription(req: Request, res: Response): Promise<void> {
@@ -289,6 +455,7 @@ recordRoutes.post('/me/symptoms', validate({ body: symptomSchema }), asyncHandle
 recordRoutes.get('/me', asyncHandler(myRecords));
 
 recordRoutes.get('/appointment/:appointmentId', asyncHandler(recordsForAppointment));
+recordRoutes.get('/attachments/:id', asyncHandler(downloadAttachment));
 
 recordRoutes.post(
   '/consultation-note',

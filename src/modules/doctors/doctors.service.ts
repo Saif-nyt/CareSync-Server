@@ -4,6 +4,7 @@ import { env } from '../../config/index.js';
 import { COLLECTIONS, db, idFilter, userFilter, users } from '../../db/collections.js';
 import { ApiError, logger, newId, paginate, skipOf, type Paginated } from '../../utils/index.js';
 import { getDepartmentBySlug } from '../departments/departments.service.js';
+import { getClinicById } from '../clinics/clinics.service.js';
 import type {
   DoctorDocument,
   DoctorProfileInput,
@@ -23,9 +24,17 @@ export type DoctorListItem = Omit<
   | 'fixtureSource'
   | 'verificationNotes'
   | 'accountStatus'
+  | 'badgeVisible'
 > & {
   /** True only for curated demonstration profiles; never true for E2E fixtures. */
   isDemoProfile: boolean;
+  /**
+   * Public visibility of the "Verified" badge. Verification status and badge
+   * visibility are separate: an admin may hide the badge from the public
+   * profile/cards while the practitioner remains verified and bookable.
+   * Always false unless the practitioner is genuinely VERIFIED.
+   */
+  verifiedBadgeVisible: boolean;
 };
 
 /** Marker used by scripts/seed-doctors.ts for curated demo/test profiles. */
@@ -47,10 +56,15 @@ function toPublic(doc: DoctorRecord): DoctorListItem {
     fixtureSource: _fixtureSource,
     verificationNotes: _verificationNotes,
     accountStatus: _accountStatus,
+    badgeVisible: _badgeVisible,
     account: _account,
     ...rest
   } = doc;
-  return { ...rest, isDemoProfile: isDemoDoctorProfile(doc) };
+  return {
+    ...rest,
+    isDemoProfile: isDemoDoctorProfile(doc),
+    verifiedBadgeVisible: doc.verificationStatus === 'VERIFIED' && doc.badgeVisible !== false,
+  };
 }
 
 function isDuplicateKeyError(
@@ -286,7 +300,7 @@ export async function upsertDoctorProfile(
       bio: input.bio!,
       city: input.city!,
       area: input.area!,
-      clinicId: input.clinicId ?? null,
+      clinicId: null,
       clinicName: null,
       modes: input.modes!,
       languages: input.languages!,
@@ -466,6 +480,39 @@ export async function listDoctorsForAdmin(status?: string): Promise<DoctorDocume
   return collection().find(filter).sort({ createdAt: -1 }).toArray();
 }
 
+/**
+ * Admin-only clinic affiliation assignment.
+ *
+ * A practitioner can only be affiliated with a verified, active clinic, and
+ * only an administrator can set or clear this link. Slot creation relies on
+ * this trusted stored affiliation (never on a clinicId supplied by a client).
+ */
+export async function setDoctorClinicAffiliation(
+  doctorId: string,
+  clinicId: string | null,
+): Promise<DoctorDocument> {
+  const existing = await collection().findOne(idFilter<DoctorDocument>(doctorId));
+  if (!existing) throw ApiError.notFound('Practitioner not found.');
+
+  let clinicName: string | null = null;
+  if (clinicId) {
+    const clinic = await getClinicById(clinicId);
+    if (!clinic) throw ApiError.badRequest('The selected clinic does not exist.');
+    if (clinic.verificationStatus !== 'VERIFIED' || clinic.accountStatus !== 'ACTIVE') {
+      throw ApiError.conflict('Only a verified, active clinic can be affiliated with a practitioner.');
+    }
+    clinicName = clinic.name;
+  }
+
+  const updated = await collection().findOneAndUpdate(
+    idFilter<DoctorDocument>(doctorId),
+    { $set: { clinicId: clinicId ?? null, clinicName, updatedAt: new Date() } },
+    { returnDocument: 'after' },
+  );
+  if (!updated) throw ApiError.notFound('Practitioner not found.');
+  return updated;
+}
+
 export async function setVerification(
   doctorId: string,
   decision: 'VERIFIED' | 'REJECTED',
@@ -484,6 +531,34 @@ export async function setVerification(
     { $set: { verificationStatus: decision, updatedAt: new Date() } },
   );
 
+  return updated;
+}
+
+/**
+ * Admin-only verification badge visibility toggle.
+ *
+ * Deliberately separate from `setVerification`: this can never verify a
+ * practitioner, and only genuinely VERIFIED profiles may display a badge.
+ */
+export async function setDoctorBadgeVisibility(
+  doctorId: string,
+  visible: boolean,
+): Promise<DoctorDocument> {
+  const existing = await collection().findOne(idFilter<DoctorDocument>(doctorId));
+  if (!existing) throw ApiError.notFound('Practitioner not found.');
+
+  if (existing.verificationStatus !== 'VERIFIED') {
+    throw ApiError.conflict(
+      'Only a verified practitioner can display a verification badge. Approve the practitioner first.',
+    );
+  }
+
+  const updated = await collection().findOneAndUpdate(
+    idFilter<DoctorDocument>(doctorId),
+    { $set: { badgeVisible: visible, updatedAt: new Date() } },
+    { returnDocument: 'after' },
+  );
+  if (!updated) throw ApiError.notFound('Practitioner not found.');
   return updated;
 }
 

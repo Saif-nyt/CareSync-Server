@@ -25,6 +25,32 @@ export type GeminiStep = Record<string, unknown> & { type: string };
 
 export type AssistantMessageKind = 'standard' | 'emergency';
 
+/** A real, currently bookable slot for a recommended specialist. */
+export interface RecommendedSlot {
+  id: string;
+  startAt: string;
+  endAt: string;
+  mode: 'ONLINE' | 'IN_PERSON';
+  fee: number;
+}
+
+/**
+ * A genuine active, verified, publicly bookable practitioner in a department
+ * the assistant identified. Fee, rating and availability come from MongoDB.
+ */
+export interface RecommendedSpecialist {
+  id: string;
+  name: string;
+  specialty: string;
+  departmentSlug: string;
+  consultationFee: number;
+  ratingAvg: number;
+  ratingCount: number;
+  isDemoProfile: boolean;
+  verifiedBadgeVisible: boolean;
+  nextSlots: RecommendedSlot[];
+}
+
 export interface AssistantConversationDocument {
   _id: string;
   userId: string;
@@ -50,6 +76,11 @@ export interface AssistantMessageDocument {
    * never returned to clients.
    */
   providerSteps?: GeminiStep[];
+  /**
+   * Verified CareSync specialists relevant to a standard (never emergency)
+   * reply, grounded in the public catalogue and real slot availability.
+   */
+  recommendations?: RecommendedSpecialist[];
   createdAt: Date;
   expiresAt: Date;
 }
@@ -70,6 +101,8 @@ export interface AssistantMessageDto {
   content: string;
   kind: AssistantMessageKind;
   emergency: boolean;
+  /** Present only on non-emergency assistant replies that map to a department. */
+  recommendations?: RecommendedSpecialist[];
   createdAt: string;
 }
 

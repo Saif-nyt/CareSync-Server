@@ -9,6 +9,8 @@ import { normalizeAccountStatus, normalizeRole, ROLES } from '../../types/auth.j
 import { ApiError, asyncHandler, sendSuccess } from '../../utils/index.js';
 import {
   listDoctorsForAdmin,
+  setDoctorBadgeVisibility,
+  setDoctorClinicAffiliation,
   setDoctorFixtureFlag,
   setVerification,
   syncDoctorAccountStatus,
@@ -85,6 +87,67 @@ async function verifyDoctorController(req: Request, res: Response): Promise<void
   });
 
   sendSuccess(res, { statusCode: 200, message: `Application ${body.decision.toLowerCase()}`, data: doctor });
+}
+
+const clinicAffiliationSchema = z.object({
+  clinicId: z.string().trim().min(1).max(80).nullable(),
+});
+
+/**
+ * Admin-only clinic affiliation assignment. Only a verified, active clinic can
+ * be linked; the stored affiliation is what authorises a doctor to attach
+ * slots to that clinic later.
+ */
+async function setDoctorClinicController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const body = validatedBody<{ clinicId: string | null }>(res);
+  const doctor = await setDoctorClinicAffiliation(String(req.params.id), body.clinicId);
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: 'DOCTOR_CLINIC_AFFILIATION_CHANGED',
+    targetType: 'DOCTOR',
+    targetId: doctor._id,
+    meta: { doctorUserId: doctor.userId, clinicId: doctor.clinicId ?? null, clinicName: doctor.clinicName ?? null },
+  });
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: body.clinicId ? 'Practitioner affiliated with clinic' : 'Clinic affiliation cleared',
+    data: doctor,
+  });
+}
+
+const badgeSchema = z.object({ visible: z.boolean() });
+
+/**
+ * Admin-only verification badge visibility toggle. Separate from verification:
+ * the practitioner's `verificationStatus` is never changed here, and an
+ * unverified practitioner can never be given a badge.
+ */
+async function setDoctorBadgeController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const body = validatedBody<{ visible: boolean }>(res);
+
+  const doctor = await setDoctorBadgeVisibility(String(req.params.id), body.visible);
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: 'DOCTOR_BADGE_VISIBILITY_CHANGED',
+    targetType: 'DOCTOR',
+    targetId: doctor._id,
+    meta: { doctorUserId: doctor.userId, visible: body.visible },
+  });
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: body.visible
+      ? 'Verification badge is now visible on the public profile'
+      : 'Verification badge is now hidden from the public profile',
+    data: doctor,
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -312,6 +375,12 @@ adminRoutes.use(requireAuth, requireAdmin);
 adminRoutes.get('/doctors/pending', asyncHandler(listPendingDoctors));
 adminRoutes.get('/doctors', asyncHandler(listAllDoctors));
 adminRoutes.post('/doctors/:id/verify', validate({ body: verifySchema }), asyncHandler(verifyDoctorController));
+adminRoutes.patch('/doctors/:id/badge', validate({ body: badgeSchema }), asyncHandler(setDoctorBadgeController));
+adminRoutes.patch(
+  '/doctors/:id/clinic',
+  validate({ body: clinicAffiliationSchema }),
+  asyncHandler(setDoctorClinicController),
+);
 adminRoutes.patch(
   '/doctors/:id/fixture',
   validate({ body: fixtureSchema }),

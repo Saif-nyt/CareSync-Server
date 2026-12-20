@@ -7,7 +7,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { ASSISTANT_LIMITS, type GeminiStep } from '../../src/modules/assistant/assistant.types.js';
+import {
+  ASSISTANT_LIMITS,
+  type GeminiStep,
+  type RecommendedSpecialist,
+} from '../../src/modules/assistant/assistant.types.js';
+import { matchDepartments } from '../../src/modules/assistant/assistant.recommendations.js';
 import {
   ASSISTANT_SYSTEM_INSTRUCTION,
   buildSystemInstruction,
@@ -779,7 +784,13 @@ describe('Conversation history builder', () => {
 describe('Assistant service', () => {
   const fixedNow = new Date('2026-03-01T10:00:00.000Z');
 
-  function setup(options: { provider?: GeminiProvider; providerFails?: GeminiProviderError } = {}) {
+  function setup(
+    options: {
+      provider?: GeminiProvider;
+      providerFails?: GeminiProviderError;
+      specialistFinder?: (departments: Array<{ name: string; slug: string }>) => Promise<RecommendedSpecialist[]>;
+    } = {},
+  ) {
     const repository = new InMemoryAssistantRepository();
     const providerCalls: Array<{ systemInstruction: string; history: GeminiStep[]; message: string }> = [];
     let clockTick = 0;
@@ -813,6 +824,7 @@ describe('Assistant service', () => {
       provider,
       repository,
       departmentLoader: async () => [{ name: 'Cardiology', slug: 'cardiology' }],
+      ...(options.specialistFinder ? { specialistFinder: options.specialistFinder } : {}),
       now: clock,
       retentionDays: 30,
     });
@@ -1036,5 +1048,125 @@ describe('Assistant service', () => {
     assert.equal(result.emergency, true);
     assert.equal(result.messages[1].kind, 'emergency');
     assert.ok(result.messages[1].content.includes('999'));
+  });
+
+  it('attaches verified specialist recommendations when the reply names a department', async () => {
+    const specialist: RecommendedSpecialist = {
+      id: 'doc_cardio_1',
+      name: 'Dr Real Cardiologist',
+      specialty: 'Cardiology',
+      departmentSlug: 'cardiology',
+      consultationFee: 1200,
+      ratingAvg: 4.8,
+      ratingCount: 12,
+      isDemoProfile: false,
+      verifiedBadgeVisible: true,
+      nextSlots: [
+        { id: 'slot_1', startAt: '2026-12-22T10:00:00.000Z', endAt: '2026-12-22T10:30:00.000Z', mode: 'ONLINE', fee: 1200 },
+      ],
+    };
+    const seen: string[][] = [];
+    const provider: GeminiProvider = {
+      model: 'gemini-helium',
+      thinkingLevel: 'low',
+      async generate() {
+        return {
+          text: 'Your symptoms can have several causes. Consulting a Cardiology specialist is recommended for an assessment.',
+          steps: [],
+          interactionId: 'int_rec',
+        };
+      },
+    };
+    const { service, repository } = setup({
+      provider,
+      specialistFinder: async (departments) => {
+        seen.push(departments.map((item) => item.slug));
+        return [specialist];
+      },
+    });
+
+    const result = await service.chat('user_a', { message: 'I sometimes feel palpitations after climbing stairs' });
+
+    assert.deepEqual(seen, [['cardiology']]);
+    assert.deepEqual(result.messages[1].recommendations, [specialist]);
+    const stored = repository.messages.find((item) => item.role === 'assistant');
+    assert.deepEqual(stored?.recommendations, [specialist]);
+
+    // Recommendations survive conversation reload for the owner.
+    const detail = await service.getConversation('user_a', result.conversation.id);
+    assert.deepEqual(detail.messages[1]?.recommendations, [specialist]);
+  });
+
+  it('falls back to a department named in the patient message when the reply does not repeat it', async () => {
+    const specialist: RecommendedSpecialist = {
+      id: 'doc_cardio_2',
+      name: 'Dr Message Match',
+      specialty: 'Cardiology',
+      departmentSlug: 'cardiology',
+      consultationFee: 800,
+      ratingAvg: 0,
+      ratingCount: 0,
+      isDemoProfile: false,
+      verifiedBadgeVisible: true,
+      nextSlots: [],
+    };
+    let calls = 0;
+    const { service } = setup({
+      provider: {
+        model: 'gemini-helium',
+        thinkingLevel: 'low',
+        async generate() {
+          return { text: 'Here is some general guidance about your symptoms.', steps: [], interactionId: 'int_m' };
+        },
+      },
+      specialistFinder: async () => {
+        calls += 1;
+        return [specialist];
+      },
+    });
+
+    const result = await service.chat('user_a', { message: 'Should I see a cardiology specialist for this?' });
+    assert.equal(calls, 1);
+    assert.deepEqual(result.messages[1].recommendations, [specialist]);
+  });
+
+  it('never attaches specialist recommendations to emergency replies', async () => {
+    let calls = 0;
+    const { service, repository } = setup({
+      specialistFinder: async () => {
+        calls += 1;
+        return [];
+      },
+    });
+    const result = await service.chat('user_a', { message: 'I have crushing chest pain and cannot breathe' });
+    assert.equal(result.emergency, true);
+    assert.equal(calls, 0);
+    assert.equal(result.messages[1].recommendations, undefined);
+    assert.equal(repository.messages.some((item) => item.recommendations?.length), false);
+  });
+
+  it('omits recommendations when no department is mentioned', async () => {
+    let calls = 0;
+    const { service } = setup({
+      specialistFinder: async () => {
+        calls += 1;
+        return [];
+      },
+    });
+    const result = await service.chat('user_a', { message: 'How can I improve my sleep?' });
+    assert.equal(calls, 0);
+    assert.equal(result.messages[1].recommendations, undefined);
+  });
+
+  it('matches department names in free text without partial-word false positives', () => {
+    const departments = [
+      { name: 'Cardiology', slug: 'cardiology' },
+      { name: 'General Medicine', slug: 'general-medicine' },
+      { name: 'ENT', slug: 'ent' },
+    ];
+    assert.deepEqual(matchDepartments('Consulting a Cardiologist may help.', departments), []);
+    assert.deepEqual(matchDepartments('A Cardiology review is recommended.', departments).map((d) => d.slug), ['cardiology']);
+    assert.deepEqual(matchDepartments('Please see a general medicine physician.', departments).map((d) => d.slug), ['general-medicine']);
+    assert.deepEqual(matchDepartments('Not related to heart or skin.', departments), []);
   });
 });

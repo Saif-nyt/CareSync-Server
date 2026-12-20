@@ -10,6 +10,8 @@ import { newId } from '../utils/index.js';
 export type AuditAction =
   | 'DOCTOR_VERIFIED'
   | 'DOCTOR_REJECTED'
+  | 'DOCTOR_BADGE_VISIBILITY_CHANGED'
+  | 'DOCTOR_CLINIC_AFFILIATION_CHANGED'
   | 'USER_ROLE_CHANGED'
   | 'USER_SUSPENDED'
   | 'USER_REACTIVATED'

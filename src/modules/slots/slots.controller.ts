@@ -2,7 +2,14 @@ import type { Request, Response } from 'express';
 
 import { authOf, validatedBody, validatedQuery } from '../../middlewares/index.js';
 import { sendSuccess } from '../../utils/index.js';
-import { createSlot, deleteSlot, listPublicSlots, listSlots, updateSlot } from './slots.service.js';
+import {
+  createSlot,
+  deleteSlot,
+  listClinicAffiliations,
+  listPublicSlots,
+  listSlots,
+  updateSlot,
+} from './slots.service.js';
 import type { CreateSlotInput, SlotQuery, UpdateSlotInput } from './slots.schema.js';
 
 /** `GET /api/slots` — availability listing (public, filters optional). */
@@ -17,6 +24,13 @@ export async function getSlots(req: Request, res: Response): Promise<void> {
 
   const items = await listSlots(query, req.auth);
   sendSuccess(res, { statusCode: 200, message: 'Availability', data: { items } });
+}
+
+/** `GET /api/slots/me/affiliations` — clinics the calling doctor may assign to slots. */
+export async function getClinicAffiliationsController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const items = await listClinicAffiliations(auth.userId);
+  sendSuccess(res, { statusCode: 200, message: 'Clinic affiliations', data: { items } });
 }
 
 /** `POST /api/slots` — operator only; doctor identity comes from the session. */

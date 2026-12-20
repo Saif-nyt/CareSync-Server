@@ -28,6 +28,7 @@ export const COLLECTIONS = {
   symptoms: 'symptoms',
   records: 'records',
   prescriptions: 'prescriptions',
+  recordAttachments: 'recordAttachments',
   reviews: 'reviews',
   contactMessages: 'contactMessages',
   savedSpecialists: 'savedSpecialists',
