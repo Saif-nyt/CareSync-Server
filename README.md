@@ -11,31 +11,42 @@ backed by **MongoDB** and **Better Auth**, with server-side authorization for pa
 
 | Surface | URL |
 | --- | --- |
-| Frontend (Vercel project) | https://care-sync-theta.vercel.app |
+| Frontend (Vercel production) | https://care-sync-h.vercel.app (`https://care-sync-theta.vercel.app` redirects to the same deployment) |
+| Backend API (Vercel production) | https://care-sync-server-gcg4.vercel.app |
+| API health check | https://care-sync-server-gcg4.vercel.app/api/health |
 | API (local development) | http://localhost:5001 |
-| Public API deployment | Pending — requires a hosted **MongoDB Atlas** `MONGODB_URI` and production environment variables on Render/Vercel |
+| Frontend (local development) | http://localhost:3000 |
 
-The API is fully runnable locally with the setup below. The frontend connects to
-`NEXT_PUBLIC_AUTH_URL=http://localhost:5001` in development; point it at the deployed API origin
-when a public API URL is provisioned.
+The public API is deployed in Stripe **test mode** (`liveMode: false`). The production
+`FRONTEND_URL` allow-list contains both frontend origins above so credentialed auth requests work
+from either domain. In local development the frontend connects to
+`NEXT_PUBLIC_AUTH_URL=http://localhost:5001`.
 
 ---
 
 ## Test credentials
 
-Demo accounts present in the development database. All use the password policy (minimum 6
-characters, at least one uppercase and one lowercase letter).
+All three accounts below are provisioned in the **production** database and verified against the
+live site and API. Passwords follow the policy (minimum 6 characters, at least one uppercase and
+one lowercase letter) and are stored only as Better Auth password hashes.
 
-| Role | Email | Password | Notes |
+| Role | Email | Password | Production notes |
 | --- | --- | --- | --- |
-| **Admin** | `admin@caresync.com` | `Admin@1234` | Provisioned on startup from `ADMIN_EMAIL` / `ADMIN_PASSWORD` |
-| **Doctor / Operator** | `dr.river.491730@example.com` | `Password123` | Verified practitioner with schedule, queue and appointment data |
-| **Patient** | `rina.92085@example.com` | `Password123` | Patient with appointments, medical records and a review |
+| **Admin** | `admin@caresync.com` | `Admin@1234` | Provisioned on startup from `ADMIN_EMAIL` / `ADMIN_PASSWORD`; verification, users, departments, analytics, transactions and audit log |
+| **Doctor / Operator** | `doctor@caresync.com` | `Doctor@1234` | Genuine, non-demo verified practitioner (Dr River Rahman, Cardiology, ৳1,200 fee, BMDC-A-491730) with published future availability; can manage queue, notes, prescriptions and analytics |
+| **Patient** | `rina.92085@example.com` | `Password123` | Patient account (Rina Akter) with a completed paid appointment, receipt/invoice, consultation record and review |
 
 > These are demo credentials for evaluation. Rotate or replace them before any real deployment.
 > On a fresh database the administrator is created automatically from `ADMIN_EMAIL` and
-> `ADMIN_PASSWORD`; doctor and patient demo accounts can be registered through the frontend
-> (`/register?type=doctor` and `/register`), with the doctor approved from the admin workspace.
+> `ADMIN_PASSWORD`; the doctor and patient accounts above can be recreated through the normal
+> registration endpoints (`/api/auth/sign-up/email` with `providerType` `DOCTOR` / `PATIENT`),
+> followed by doctor profile submission and admin verification.
+>
+> Note: `ENABLE_DEMO_DOCTORS=true` is set in production so the curated demo catalogue is visible.
+> Curated demo profiles (`fixtureSource: doctors-json-seed`) are labelled **DEMO PROFILE** and are
+> blocked from clinical notes, prescriptions and live-mode payments. The `doctor@caresync.com`
+> account is a genuine non-demo profile (`isTestFixture: false`) and is not subject to those
+> restrictions.
 
 ---
 
@@ -118,7 +129,34 @@ characters, at least one uppercase and one lowercase letter).
   stateless conversation history, per-user rate limits, timeouts and bounded retries. Conversations
   are private to their owner, stored in MongoDB with a 30-day TTL and can be deleted by the owner.
   Potential emergencies receive deterministic, immediate emergency guidance on the server without
-  calling Gemini. The Gemini key stays server-side; see [AI Health Assistant](#ai-health-assistant).
+  calling Gemini. For standard, non-emergency replies that name a CareSync department, the API
+  grounds up to four verified, publicly bookable specialists from the real catalogue
+  (`searchDoctors` + `listPublicSlots`) and attaches their real fee, rating and next available
+  slots to the message (`recommendations`). Emergency replies never include recommendations.
+  The Gemini key stays server-side; see [AI Health Assistant](#ai-health-assistant).
+- **Public trust metrics & testimonials** — `GET /api/public/trust` computes genuine platform
+  metrics (completed consultations, verified specialists, departments, average rating) and
+  approved patient testimonials via MongoDB aggregation. Fixtures/demo profiles, cancelled
+  appointments and hidden reviews are excluded; patient names are reduced to a privacy-safe
+  form (for example `Rina A.`).
+- **Verification badge visibility** — administrators can hide or show the public "Verified"
+  badge independently of verification status (`PATCH /api/admin/doctors/:id/badge`, audited).
+  Badge visibility can never verify an unverified practitioner; public doctor payloads expose
+  `verifiedBadgeVisible`.
+- **Clinic-affiliated availability** — a doctor can be affiliated with a verified, active clinic
+  by an administrator (`PATCH /api/admin/doctors/:id/clinic`). `GET /api/slots/me/affiliations`
+  lists usable clinics and `POST/PATCH /api/slots` accepts `clinicId` only for those clinics;
+  independent practice (`clinicId: null`) remains the default.
+- **Consultation-note attachments** — doctors can attach up to two PDF/PNG/JPEG/WebP files
+  (≤1.5 MB each, magic-byte validated) to a consultation note. Files are stored privately in
+  MongoDB (`recordAttachments`) and served only through the authenticated
+  `GET /api/records/attachments/:id` endpoint to the owning patient, authoring doctor or an admin.
+- **Downloadable PDF invoices** — `GET /api/payments/:id/invoice` generates a PDF invoice with
+  `pdf-lib` from the verified payment record (patient, doctor, doctor registration number,
+  appointment date/time, booking reference, Stripe transaction id, fee, currency, status, payment
+  date). Access is restricted to the owning patient, treating doctor and administrators.
+- **Profile image URL validation** — optional `image` URL at registration is validated server-side
+  (absolute `http(s)` only, ≤500 chars, no embedded credentials) on user create and update.
 
 ---
 
@@ -135,17 +173,18 @@ All application responses use the envelope `{ success, message, data }`. Better 
 | Departments | `/api/departments` | `GET` public; `POST`, `PATCH /:id`, `DELETE /:id` admin (audited) |
 | Doctors | `/api/doctors` | `GET /search`, `GET /:key`, `GET/PUT /me/profile`, `POST /me/credentials` |
 | Clinics | `/api/clinics` | `GET /` verified directory, `GET /:id` with affiliated doctors, `GET/PUT /me/profile` |
-| Slots | `/api/slots` | `GET /`, `GET /doctor/:doctorId`, `POST /`, `PATCH /:id`, `DELETE /:id` |
+| Slots | `/api/slots` | `GET /`, `GET /doctor/:doctorId`, `GET /me/affiliations` (clinics usable by the signed-in doctor), `POST /`, `PATCH /:id`, `DELETE /:id` |
 | Appointments | `/api/appointments` | `POST /`, `GET /`, `GET /:id`, `POST /:id/cancel`, `PATCH /:id/status` |
-| Payments | `/api/payments` | `POST /checkout` (patient starts/resumes Stripe Checkout), `GET /me` (patient history), `GET /appointment/:appointmentId`, `GET /:id`, `GET /admin` (admin transaction audit) |
+| Payments | `/api/payments` | `GET /config`, `POST /checkout` (patient starts/resumes Stripe Checkout), `GET /me` (patient history), `GET /appointment/:appointmentId`, `GET /:id`, `GET /:id/invoice` (PDF invoice), `GET /admin` (admin transaction audit) |
 | Stripe webhook | `/api/webhooks/stripe` | `POST` only — raw-body signature verification (`Stripe-Signature`), idempotent processing of `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `payment_intent.payment_failed`, `charge.refunded` |
-| Records | `/api/records` | `GET/PUT /me/profile`, `GET/POST /me/symptoms`, `GET /me`, `GET /appointment/:id`, `POST /consultation-note`, `POST /prescriptions` |
+| Records | `/api/records` | `GET/PUT /me/profile`, `GET/POST /me/symptoms`, `GET /me`, `GET /appointment/:id`, `POST /consultation-note` (optional validated attachments), `GET /attachments/:id` (authenticated download), `POST /prescriptions` |
 | Reviews | `/api/reviews` | `GET /doctor/:doctorId`, `GET /me`, `POST /`, `POST /:id/reply` |
 | Profile | `/api/profile` | `GET /me`, `PATCH /`, `POST /avatar`, `GET/POST/DELETE /saved` |
 | Analytics | `/api/analytics` | `GET /operator`, `GET /platform` |
+| Public | `/api/public` | `GET /trust` — genuine platform metrics and approved patient testimonials |
 | Contact | `/api/contact` | `POST /` public submission; `GET /`, `PATCH /:id` admin inbox |
 | AI Assistant | `/api/assistant` | `POST /chat` (message + optional `conversationId`), `GET /conversations`, `GET /conversations/:id`, `DELETE /conversations/:id` — authenticated, owner-scoped |
-| Admin | `/api/admin` | `GET/POST` doctors verification, `GET/POST` clinics verification, users roles/suspend/reactivate, `GET /audit-logs`, `GET/PATCH` reviews moderation |
+| Admin | `/api/admin` | `GET/POST` doctors verification, `PATCH /doctors/:id/badge` (badge visibility), `PATCH /doctors/:id/clinic` (clinic affiliation), `GET/POST` clinics verification, users roles/suspend/reactivate, `GET /audit-logs`, `GET/PATCH` reviews moderation |
 
 ### AI Health Assistant
 
@@ -356,6 +395,10 @@ requires an explicit `SEED_DOCTOR_PASSWORD` (use a throwaway password; do not re
 
 The shell scripts exercise real Better Auth cookie-jar sessions and create temporary test accounts,
 slots, appointments and clinics. They read `ADMIN_PASSWORD` from `.env`.
+
+`npm run verify:features` runs the compliance-remediation suite (89 checks) against an isolated
+test database: public trust metrics/testimonials, admin badge visibility toggle + audit, profile
+image URL validation, clinic-affiliated slots, consultation-note attachments and PDF invoices.
 
 `npm run verify:payments` is self-contained: it starts a test API instance with a local mock
 Stripe API and signs webhook payloads with the Stripe SDK, so it never contacts Stripe or makes
