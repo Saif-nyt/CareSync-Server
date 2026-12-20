@@ -32,10 +32,15 @@ export interface PaymentDocument {
   /** Consultation fee in the platform fee currency (BDT). */
   amount: number;
   currency: string;
-  /** Amount sent to Stripe in the smallest unit of `chargeCurrency`. */
+  /** Amount sent to Stripe in the smallest unit of `chargeCurrency` (fee currency, no conversion). */
   chargeAmountMinor: number;
+  /** Stripe presentment currency. Equals the fee currency for every payment created under the BDT pricing rules. */
   chargeCurrency: string;
-  /** Platform fee units (BDT) per 1 unit of the Stripe charge currency. */
+  /**
+   * No-conversion marker: always `1` on new payments (1 fee unit = 1 charge
+   * unit). Historical records keep whatever value was stored when the legacy
+   * FX-conversion model was active; they are never rewritten.
+   */
   fxRate: number;
 
   provider: 'stripe';

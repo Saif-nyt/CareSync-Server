@@ -27,6 +27,8 @@ export async function getPaymentConfigController(_req: Request, res: Response): 
       stripeEnabled: env.stripeEnabled,
       liveMode: env.stripeLiveMode,
       demoDoctorsEnabled: env.demoDoctorsVisible,
+      /** Consultation fees are stored and charged in this currency at 1:1 (no FX conversion). */
+      currency: env.PAYMENT_FEE_CURRENCY,
     },
   });
 }

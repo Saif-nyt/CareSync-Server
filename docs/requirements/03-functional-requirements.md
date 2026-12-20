@@ -416,7 +416,7 @@ hosted Checkout URL and displays API-verified status.
 | ID | Requirement | Implemented contract |
 | --- | --- | --- |
 | `PY-1` | Gateway flow (Stripe) confirming bookings. | `POST /api/payments/checkout` (patient, own appointment only) creates one open Stripe Checkout Session per appointment from the server-side fee; `POST /api/webhooks/stripe` verifies signatures against the raw body and updates state idempotently |
-| `PY-2` | Sandbox configuration on Express + Next.js. | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENT_CURRENCY`, `PAYMENT_FEE_CURRENCY`, `PAYMENT_FX_RATE` in backend `.env.example` (names only); frontend needs no Stripe secrets |
+| `PY-2` | Sandbox configuration on Express + Next.js. | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENT_FEE_CURRENCY` in backend `.env.example` (names only); frontend needs no Stripe secrets. Fees are stored and charged in BDT at 1:1 (`unit_amount = fee × 100`), Adaptive Pricing is disabled, and the legacy `PAYMENT_CURRENCY` / `PAYMENT_FX_RATE` variables are ignored |
 | `PY-3` | `/success`, `/fail`, `/cancel` callback redirects. | `/payment/success` polls API status (never marks paid on redirect), `/payment/cancel` (Stripe `cancel_url`), `/payment/fail` shows webhook-recorded failure with retry |
 | `PY-4` | Persist transaction ID, booking reference, status (Paid/Unpaid), timestamp. | `payments` collection: Stripe session/PaymentIntent ids, `bookingRef`, fee/charge amounts, currencies, `status` (`PENDING`/`PAID`/`FAILED`/`CANCELLED`/`EXPIRED`/`REFUNDED`), timestamps, failure reason; appointments mirror `paymentStatus` (`UNPAID`/`PENDING`/`PAID`/`FAILED`/`REFUNDED`), `amountPaid`, `paymentReference`, `paidAt`. `paymentWebhookEvents` enforces unique Stripe event ids |
 

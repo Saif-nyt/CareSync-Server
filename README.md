@@ -90,11 +90,17 @@ characters, at least one uppercase and one lowercase letter).
   administrators list all reviews, hide/restore them, and hidden reviews are excluded from public
   lists, doctor rating recomputation and analytics averages.
 - **Stripe payments** — patients pay consultation fees through Stripe-hosted Checkout. The API
-  derives the payable amount from the server-side appointment fee, creates (or safely reuses) one
-  open Checkout Session per appointment, verifies webhook signatures against the raw request body,
-  and updates payment/appointment state only from verified Stripe events. Transactions store Stripe
-  session/PaymentIntent ids, booking references, amounts, currencies, statuses and timestamps, and
-  webhook processing is idempotent via a Stripe event-id ledger. `GET /api/payments/me`,
+  derives the payable amount from the server-side appointment fee and charges it in its own
+  currency (BDT) at 1:1 — ৳1,200 becomes `unit_amount: 120000`, `currency: 'bdt'` — with Stripe
+  Adaptive Pricing disabled so the hosted page always shows the BDT consultation fee. It creates
+  (or safely reuses) one open Checkout Session per appointment, verifies webhook signatures
+  against the raw request body, and updates payment/appointment state only from verified Stripe
+  events. Transactions store Stripe session/PaymentIntent ids, booking references, amounts,
+  currencies, statuses and timestamps, and webhook processing is idempotent via a Stripe event-id
+  ledger. The webhook handler re-derives the expected BDT minor-unit amount from the appointment
+  fee and rejects (auto-refunds) any session whose amount or currency does not match; pending
+  payments created under the old FX-conversion rules are expired and replaced on the next
+  checkout attempt. `GET /api/payments/me`,
   `GET /api/payments/appointment/:appointmentId`, `GET /api/payments/:id` and the admin
   `GET /api/payments/admin` audit expose payment status and history.
 - **Payments & appointment consistency** — cancelling an appointment cancels its open payment and
@@ -255,9 +261,7 @@ cp .env.example .env
 | `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX` | No | `60000`, `120`, `20` | Global and auth rate-limit tuning |
 | `STRIPE_SECRET_KEY` | For payments | — | Stripe secret key (`sk_test_…` in sandbox). Never exposed to the frontend |
 | `STRIPE_WEBHOOK_SECRET` | For webhooks | — | Signing secret (`whsec_…`) for `POST /api/webhooks/stripe`; from the Stripe Dashboard endpoint or `stripe listen` |
-| `PAYMENT_CURRENCY` | No | `usd` | Stripe presentment currency (Stripe does not process BDT) |
-| `PAYMENT_FEE_CURRENCY` | No | `BDT` | Currency of appointment fees stored in MongoDB |
-| `PAYMENT_FX_RATE` | No | `1` | BDT per 1 unit of `PAYMENT_CURRENCY` used when creating a Checkout Session |
+| `PAYMENT_FEE_CURRENCY` | No | `BDT` | Currency consultation fees are stored and charged in. Checkout Sessions are created in this same currency at 1:1 in minor units (BDT 1,200 → `unit_amount: 120000`, `currency: 'bdt'`) with Adaptive Pricing disabled. No FX conversion is performed; the legacy `PAYMENT_CURRENCY` / `PAYMENT_FX_RATE` variables are ignored and must not be set |
 | `GEMINI_API_KEY` | For AI chat | — | Gemini API key from <https://aistudio.google.com/apikey>; server-side only. Blank returns `503 AI_NOT_CONFIGURED` for normal chat (emergency guidance still works) |
 | `GOOGLE_API_KEY` | No | — | Fallback env name for the Gemini key (`GEMINI_API_KEY` takes precedence) |
 | `GEMINI_MODEL` | No | `gemini-helium` | Gemini model ID used with the Interactions API. Production sets `gemini-3.5-flash-lite` because `gemini-helium` is capped at 20 requests/day on the Free Tier |
@@ -357,14 +361,23 @@ slots, appointments and clinics. They read `ADMIN_PASSWORD` from `.env`.
 Stripe API and signs webhook payloads with the Stripe SDK, so it never contacts Stripe or makes
 charges. It covers successful payment, failed payment, cancellation, session expiry, invalid
 webhook signatures, duplicate deliveries, duplicate/concurrent checkout attempts, role and
-ownership checks, manipulated amounts, webhook amount mismatch, appointment cancellation
-consistency, automatic refunds, refund webhooks, analytics, transaction audit and JWT access.
+ownership checks, manipulated amounts, BDT minor-unit pricing for several fees and doctors,
+Adaptive Pricing being disabled, webhook amount/currency mismatch, legacy mispriced pending
+payments (expired and replaced on checkout; auto-refunded if a legacy session completes),
+appointment cancellation consistency, automatic refunds, refund webhooks, analytics, transaction
+audit and JWT access.
 
 ### 6. Stripe sandbox setup
 
 1. Add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` to `.env` (values only in your local env,
-   never committed). Keep `PAYMENT_CURRENCY=usd` (or another Stripe-supported currency) and set
-   `PAYMENT_FX_RATE` to the BDT-per-unit conversion you want to charge.
+   never committed). Keep `PAYMENT_FEE_CURRENCY=BDT`: appointment fees are stored in BDT and the
+   Checkout Session is created in BDT directly (`unit_amount = fee × 100`, for example ৳1,200 →
+   `120000`, `currency: 'bdt'`). Stripe supports BDT as a presentment currency for this account
+   (`GET /v1/country_specs/US` lists `bdt`); charges settle in the account's default currency.
+   `adaptive_pricing` is explicitly disabled on every session so Stripe never converts the
+   charge to another currency, and there is no exchange-rate step. Do not set
+   `PAYMENT_CURRENCY` or `PAYMENT_FX_RATE` — they are legacy variables from the old conversion
+   model and are ignored.
 2. Forward webhooks locally:
    ```bash
    npm run stripe:listen

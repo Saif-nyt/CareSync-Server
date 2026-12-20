@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import dotenv from 'dotenv';
+import { MongoClient } from 'mongodb';
 import Stripe from 'stripe';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,6 +29,15 @@ const WEBHOOK_SECRET = 'whsec_caresync_e2e_test_secret';
 const TEST_PORT = 5107;
 const BASE = `http://127.0.0.1:${TEST_PORT}`;
 const FRONTEND_ORIGIN = 'http://localhost:3000';
+
+/** Isolated database so repeated runs are deterministic and never touch dev data. */
+const TEST_DB_NAME = `caresync_payments_verify_${Date.now()}`;
+function withDatabaseName(uri, name) {
+  const url = new URL(uri);
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+const TEST_MONGODB_URI = withDatabaseName(parsedEnv.MONGODB_URI, TEST_DB_NAME);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -95,6 +105,7 @@ function startMockStripeServer() {
             id,
             unitAmount,
             currency,
+            adaptivePricing: params.get('adaptive_pricing[enabled]'),
             customerEmail: params.get('customer_email') ?? null,
             successUrl: params.get('success_url') ?? null,
             cancelUrl: params.get('cancel_url') ?? null,
@@ -153,7 +164,7 @@ function startMockStripeServer() {
             status: 'succeeded',
             payment_intent: record.paymentIntent,
             amount: 1,
-            currency: 'usd',
+            currency: 'bdt',
           });
           return;
         }
@@ -176,11 +187,14 @@ async function startBackend(mockPort, logs) {
     ...parsedEnv,
     NODE_ENV: 'development',
     PORT: String(TEST_PORT),
+    MONGODB_URI: TEST_MONGODB_URI,
     BETTER_AUTH_URL: BASE,
     STRIPE_SECRET_KEY: 'sk_test_caresync_mock_key',
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
-    PAYMENT_CURRENCY: 'usd',
     PAYMENT_FEE_CURRENCY: 'BDT',
+    // Stale variables from the old FX-conversion model (as found in deployed
+    // environments). The API must ignore them and never convert BDT fees.
+    PAYMENT_CURRENCY: 'usd',
     PAYMENT_FX_RATE: '1',
     STRIPE_API_BASE_URL: `http://127.0.0.1:${mockPort}`,
     RATE_LIMIT_MAX: '100000',
@@ -279,7 +293,7 @@ function sessionObject({
   appointmentId,
   bookingRef,
   amountMinor,
-  currency = 'usd',
+  currency = 'bdt',
   paymentStatus = 'paid',
   status = 'complete',
   paymentIntent = null,
@@ -333,6 +347,7 @@ async function sendWebhook(event, options = {}) {
 const logs = [];
 let mockServer;
 let backend;
+let mongoClient;
 
 try {
   const adminEmail = parsedEnv.ADMIN_EMAIL || 'admin@caresync.com';
@@ -348,6 +363,7 @@ try {
 
   const admin = makeClient();
   const doctor = makeClient();
+  const doctorB = makeClient();
   const patientA = makeClient();
   const patientB = makeClient();
 
@@ -404,6 +420,43 @@ try {
   });
   check('admin verifies doctor', approve.status, 200);
 
+  // Second practitioner with a different consultation fee: each appointment
+  // must be priced from its own doctor's/appointment's fee.
+  const doctorBSignup = await doctorB('POST', '/api/auth/sign-up/email', {
+    body: {
+      name: 'Dr Fee Matrix',
+      email: `pay.doc2.${stamp}@example.com`,
+      password: 'Password123',
+      providerType: 'DOCTOR',
+    },
+  });
+  check('second doctor account created', doctorBSignup.status, 200);
+  const doctorBUserId = doctorBSignup.json?.user?.id;
+  const doctorBProfile = await doctorB('PUT', '/api/doctors/me/profile', {
+    body: {
+      headline: 'Consultant Dermatologist',
+      departmentSlug: 'dermatology',
+      specialty: 'Dermatology',
+      qualifications: ['MBBS', 'FCPS (Dermatology)'],
+      registrationNumber: `BMDC-PAY2-${stamp}`,
+      experienceYears: 9,
+      consultationFee: 900,
+      bio: 'Treats chronic skin conditions and runs a general dermatology clinic for adults and children.',
+      city: 'Dhaka',
+      area: 'Dhanmondi',
+      modes: ['ONLINE', 'IN_PERSON'],
+      languages: ['Bangla', 'English'],
+    },
+  });
+  check('second doctor profile saved', doctorBProfile.status, 200);
+  const pendingB = await admin('GET', '/api/admin/doctors/pending');
+  const doctorBId = pendingB.json?.data?.items?.find((item) => item.userId === doctorBUserId)?._id;
+  await admin('PATCH', `/api/admin/doctors/${doctorBId}/fixture`, { body: { isTestFixture: true } });
+  const approveB = await admin('POST', `/api/admin/doctors/${doctorBId}/verify`, {
+    body: { decision: 'VERIFIED', notes: 'Verified for fee matrix testing' },
+  });
+  check('admin verifies second doctor', approveB.status, 200);
+
   const patientASignup = await patientA('POST', '/api/auth/sign-up/email', {
     body: {
       name: 'Amina Payment',
@@ -426,13 +479,13 @@ try {
 
   let slotOffset = 0;
 
-  async function createAppointment(patient, fee = 1500) {
+  async function createAppointment(patient, fee = 1500, doctorClient = doctor) {
     slotOffset += 1;
     const day = new Date();
     day.setDate(day.getDate() + 30 + slotOffset);
     const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
 
-    const slot = await doctor('POST', '/api/slots', {
+    const slot = await doctorClient('POST', '/api/slots', {
       body: { date, startTime: '10:00', endTime: '10:30', fee, mode: 'ONLINE' },
     });
     if (slot.status !== 201) throw new Error(`Slot creation failed: ${slot.text}`);
@@ -467,6 +520,13 @@ try {
   const apptManip = await createAppointment(patientA, 2300);
   const apptConcurrent = await createAppointment(patientA, 1500);
   const apptOwnership = await createAppointment(patientA, 1500);
+  const apptCurrencyTamper = await createAppointment(patientA, 1500);
+  const apptFee1200 = await createAppointment(patientA, 1200);
+  const apptFee800 = await createAppointment(patientA, 800);
+  const apptFee2500 = await createAppointment(patientA, 2500);
+  const apptDoctorB900 = await createAppointment(patientA, 900, doctorB);
+  const apptLegacyReplace = await createAppointment(patientA, 1200);
+  const apptLegacyComplete = await createAppointment(patientA, 1200);
 
   check('new booking starts UNPAID with a booking reference', /^CS-[A-Z0-9]{8}$/.test(apptSuccess.bookingRef ?? ''), true);
   check('new booking paymentStatus is UNPAID', apptSuccess.paymentStatus, 'UNPAID');
@@ -510,14 +570,16 @@ try {
   const paySuccess = checkoutSuccess.json?.data;
   check('checkout returns hosted Stripe URL', typeof paySuccess?.url === 'string' && paySuccess.url.includes('/mock-checkout/cs_test_'), true);
   check('checkout status PENDING', paySuccess?.status, 'PENDING');
-  check('server-derived charge amount in USD cents', paySuccess?.chargeAmountMinor, 150000);
-  check('server-derived charge currency', paySuccess?.chargeCurrency, 'usd');
+  check('server-derived charge amount in BDT minor units (1500 BDT -> 150000)', paySuccess?.chargeAmountMinor, 150000);
+  check('server-derived charge currency is BDT', paySuccess?.chargeCurrency, 'bdt');
   check('platform fee amount preserved in BDT', [paySuccess?.amount, paySuccess?.currency], [1500, 'BDT']);
 
   const sessionForSuccess = mock.sessions[mock.sessions.length - 1];
   check('exactly one Stripe session created', mock.sessions.length - sessionsBeforeSuccess, 1);
-  check('Stripe session sent trusted server amount', sessionForSuccess.unitAmount, 150000);
-  check('Stripe session sent configured currency', sessionForSuccess.currency, 'usd');
+  check('Stripe session sent trusted server amount in BDT minor units', sessionForSuccess.unitAmount, 150000);
+  check('Stripe session sent BDT as presentment currency', sessionForSuccess.currency, 'bdt');
+  check('Stripe Adaptive Pricing explicitly disabled', sessionForSuccess.adaptivePricing, 'false');
+  check('stale PAYMENT_CURRENCY=usd / PAYMENT_FX_RATE=1 env ignored', [sessionForSuccess.currency, sessionForSuccess.unitAmount], ['bdt', 150000]);
   check('Stripe metadata links payment & appointment', [sessionForSuccess.metadata.paymentId, sessionForSuccess.metadata.appointmentId], [paySuccess.paymentId, apptSuccess._id]);
   check('success_url points at /payment/success', sessionForSuccess.successUrl?.includes('/payment/success?session_id=%7BCHECKOUT_SESSION_ID%7D') || sessionForSuccess.successUrl?.includes('/payment/success'), true);
   check('cancel_url points at /payment/cancel', sessionForSuccess.cancelUrl?.includes('/payment/cancel'), true);
@@ -538,6 +600,8 @@ try {
   const paymentStatusView = await getPayment(patientA, paySuccess.paymentId);
   check('patient reads own payment status -> 200', paymentStatusView.status, 200);
   check('payment status is PENDING before webhook', paymentStatusView.json?.data?.status, 'PENDING');
+  check('no FX conversion recorded on the payment (fxRate 1)', paymentStatusView.json?.data?.fxRate, 1);
+  check('payment snapshot stores BDT charged in BDT', [paymentStatusView.json?.data?.chargeCurrency, paymentStatusView.json?.data?.chargeAmountMinor, paymentStatusView.json?.data?.currency, paymentStatusView.json?.data?.amount], ['bdt', 150000, 'BDT', 1500]);
 
   const appointmentPaymentsView = await getAppointmentPayments(patientA, apptSuccess._id);
   check('patient reads appointment payments -> 200', appointmentPaymentsView.status, 200);
@@ -569,9 +633,144 @@ try {
 
   const validManip = await startCheckout(patientA, apptManip._id);
   check('legitimate checkout for 2300 BDT appointment -> 201', validManip.status, 201);
-  check('charge derived from appointment fee (2300 -> 230000 cents)', validManip.json?.data?.chargeAmountMinor, 230000);
+  check('charge derived from appointment fee (2300 BDT -> 230000 minor units)', validManip.json?.data?.chargeAmountMinor, 230000);
+  check('2300 BDT checkout charges in BDT', validManip.json?.data?.chargeCurrency, 'bdt');
   const manipSession = mock.sessions[mock.sessions.length - 1];
   check('Stripe received appointment-derived amount only', manipSession.unitAmount, 230000);
+  check('Stripe received BDT currency for 2300 fee', manipSession.currency, 'bdt');
+
+  /* ---------------------------------------------------- BDT fee matrix */
+  section('BDT consultation fee matrix (no FX conversion)');
+
+  const feeCases = [
+    { label: '৳1,200', appointment: apptFee1200, fee: 1200, minor: 120000 },
+    { label: '৳800', appointment: apptFee800, fee: 800, minor: 80000 },
+    { label: '৳2,500', appointment: apptFee2500, fee: 2500, minor: 250000 },
+  ];
+
+  for (const feeCase of feeCases) {
+    const before = mock.sessions.length;
+    const checkout = await startCheckout(patientA, feeCase.appointment._id);
+    const data = checkout.json?.data;
+    const session = mock.sessions[mock.sessions.length - 1];
+    check(`${feeCase.label} consultation -> checkout 201`, checkout.status, 201);
+    check(`${feeCase.label} consultation -> ${feeCase.minor} BDT minor units`, data?.chargeAmountMinor, feeCase.minor);
+    check(`${feeCase.label} consultation -> charged in BDT (never USD)`, data?.chargeCurrency, 'bdt');
+    check(`${feeCase.label} consultation -> fee snapshot stays ${feeCase.fee} BDT`, [data?.amount, data?.currency], [feeCase.fee, 'BDT']);
+    check(`${feeCase.label} consultation -> exactly one Stripe session`, mock.sessions.length - before, 1);
+    check(`${feeCase.label} Stripe session unit_amount`, session.unitAmount, feeCase.minor);
+    check(`${feeCase.label} Stripe session currency`, session.currency, 'bdt');
+    check(`${feeCase.label} Adaptive Pricing disabled`, session.adaptivePricing, 'false');
+  }
+
+  const doctorBCheckout = await startCheckout(patientA, apptDoctorB900._id);
+  const doctorBData = doctorBCheckout.json?.data;
+  const doctorBSession = mock.sessions[mock.sessions.length - 1];
+  check('second doctor (৳900) checkout -> 201', doctorBCheckout.status, 201);
+  check('second doctor fee 900 BDT -> 90000 minor units', doctorBData?.chargeAmountMinor, 90000);
+  check('second doctor session uses its own fee, not the first doctor fee', [doctorBSession.unitAmount, doctorBSession.currency], [90000, 'bdt']);
+  check('second doctor appointment snapshot keeps 900 BDT', [doctorBData?.amount, doctorBData?.currency], [900, 'BDT']);
+  const firstDoctorPreview = await getAppointmentPayments(patientA, apptFee1200._id);
+  check('charge preview for 1200 BDT appointment is BDT with no conversion', [firstDoctorPreview.json?.data?.chargePreview?.amountMinor, firstDoctorPreview.json?.data?.chargePreview?.currency, firstDoctorPreview.json?.data?.chargePreview?.fxRate], [120000, 'bdt', 1]);
+
+  /* ------------------------------------- legacy mispriced pending payments */
+  section('Legacy mispriced pending payments (old USD-at-1:1 sessions)');
+
+  mongoClient = new MongoClient(TEST_MONGODB_URI);
+  await mongoClient.connect();
+  const mdb = mongoClient.db();
+  const patientAId = patientASignup.json.user.id;
+
+  function legacyPaymentDoc(appointment, overrides = {}) {
+    const now = new Date();
+    return {
+      _id: `legacy-pay-${appointment._id}`,
+      appointmentId: appointment._id,
+      bookingRef: appointment.bookingRef,
+      patientId: patientAId,
+      patientName: 'Amina Payment',
+      patientEmail: `pay.a.${stamp}@example.com`,
+      doctorId: appointment.doctorId,
+      doctorName: appointment.doctorName,
+      doctorDepartmentSlug: appointment.doctorDepartmentSlug,
+      appointmentScheduledAt: new Date(appointment.scheduledAt),
+      appointmentEndAt: new Date(appointment.endAt),
+      appointmentMode: appointment.mode,
+      amount: appointment.fee,
+      currency: 'BDT',
+      chargeAmountMinor: appointment.fee * 100,
+      chargeCurrency: 'usd',
+      fxRate: 1,
+      provider: 'stripe',
+      status: 'PENDING',
+      stripeSessionId: `cs_test_legacy_${appointment._id}`,
+      checkoutUrl: `https://checkout.stripe.com/c/pay/cs_test_legacy_${appointment._id}`,
+      sessionExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+      paidAt: null,
+      failedAt: null,
+      cancelledAt: null,
+      expiredAt: null,
+      refundedAt: null,
+      refundedAmountMinor: null,
+      stripeRefundId: null,
+      failureReason: null,
+      refundRequired: false,
+      createdAt: now,
+      updatedAt: now,
+      ...overrides,
+    };
+  }
+
+  // (a) A pending legacy payment is expired at Stripe and replaced by a BDT session on checkout.
+  await mdb.collection('payments').insertOne(legacyPaymentDoc(apptLegacyReplace));
+  await mdb.collection('appointments').updateOne(
+    { _id: apptLegacyReplace._id },
+    { $set: { paymentStatus: 'PENDING', paymentId: `legacy-pay-${apptLegacyReplace._id}`, paymentReference: apptLegacyReplace.bookingRef } },
+  );
+  const expiriesBeforeLegacy = mock.expiries.length;
+  const legacyCheckout = await startCheckout(patientA, apptLegacyReplace._id);
+  const legacyCheckoutData = legacyCheckout.json?.data;
+  check('checkout with legacy USD pending session -> new session 201', legacyCheckout.status, 201);
+  check('legacy payment replaced (new payment id)', legacyCheckoutData?.paymentId !== `legacy-pay-${apptLegacyReplace._id}`, true);
+  check('replacement session is priced in BDT (120000 minor units)', [legacyCheckoutData?.chargeAmountMinor, legacyCheckoutData?.chargeCurrency], [120000, 'bdt']);
+  check('legacy Stripe session was expired', mock.expiries.length - expiriesBeforeLegacy, 1);
+  check('expired the legacy session id', mock.expiries[mock.expiries.length - 1]?.sessionId, `cs_test_legacy_${apptLegacyReplace._id}`);
+  const legacyOldDoc = await mdb.collection('payments').findOne({ _id: `legacy-pay-${apptLegacyReplace._id}` });
+  check('legacy pending payment marked EXPIRED', legacyOldDoc?.status, 'EXPIRED');
+  check('legacy payment amount snapshot preserved untouched', [legacyOldDoc?.amount, legacyOldDoc?.currency, legacyOldDoc?.chargeCurrency, legacyOldDoc?.chargeAmountMinor], [1200, 'BDT', 'usd', 120000]);
+  const legacyReplacementDoc = await mdb.collection('payments').findOne({ _id: legacyCheckoutData?.paymentId });
+  check('replacement payment stored as BDT at 1:1', [legacyReplacementDoc?.chargeCurrency, legacyReplacementDoc?.chargeAmountMinor, legacyReplacementDoc?.fxRate], ['bdt', 120000, 1]);
+
+  // (b) If a legacy USD session somehow completes, it is never marked PAID — it is auto-refunded.
+  await mdb.collection('payments').insertOne(legacyPaymentDoc(apptLegacyComplete));
+  await mdb.collection('appointments').updateOne(
+    { _id: apptLegacyComplete._id },
+    { $set: { paymentStatus: 'PENDING', paymentId: `legacy-pay-${apptLegacyComplete._id}`, paymentReference: apptLegacyComplete.bookingRef } },
+  );
+  const refundsBeforeLegacyComplete = mock.refunds.length;
+  const legacyPi = pi('legacy_usd');
+  const legacyCompleteEvent = makeEvent(
+    'checkout.session.completed',
+    sessionObject({
+      sessionId: `cs_test_legacy_${apptLegacyComplete._id}`,
+      paymentId: `legacy-pay-${apptLegacyComplete._id}`,
+      appointmentId: apptLegacyComplete._id,
+      bookingRef: apptLegacyComplete.bookingRef,
+      amountMinor: 120000,
+      currency: 'usd',
+      paymentIntent: legacyPi,
+    }),
+    'evt_test_legacy_usd_completed',
+  );
+  const legacyCompleteDelivery = await sendWebhook(legacyCompleteEvent);
+  check('legacy USD session webhook acknowledged -> 200', legacyCompleteDelivery.status, 200);
+  check('legacy USD completion triggers automatic refund', mock.refunds.length - refundsBeforeLegacyComplete, 1);
+  check('refund targets the legacy PaymentIntent', mock.refunds[mock.refunds.length - 1]?.paymentIntent, legacyPi);
+  const legacyCompletedDoc = await admin('GET', `/api/payments/legacy-pay-${apptLegacyComplete._id}`);
+  check('legacy USD payment recorded REFUNDED, never PAID', legacyCompletedDoc.json?.data?.status, 'REFUNDED');
+  const legacyCompletedAppt = await patientA('GET', `/api/appointments/${apptLegacyComplete._id}`);
+  check('legacy USD appointment never marked PAID', legacyCompletedAppt.json?.data?.paymentStatus, 'REFUNDED');
+  check('legacy USD appointment amountPaid stays empty', legacyCompletedAppt.json?.data?.amountPaid ?? null, null);
 
   /* ------------------------------------------------------------- concurrency */
   section('Concurrent duplicate attempts');
@@ -799,6 +998,7 @@ try {
   check('checkout for mismatch test -> 201', tamperCheckout.status, 201);
   const payTamper = tamperCheckout.json.data;
 
+  const refundsBeforeTamper = mock.refunds.length;
   const tamperEvent = makeEvent(
     'checkout.session.completed',
     sessionObject({
@@ -807,17 +1007,46 @@ try {
       appointmentId: apptTamper._id,
       bookingRef: apptTamper.bookingRef,
       amountMinor: 100,
-      currency: 'usd',
+      currency: 'bdt',
       paymentIntent: pi('tamper'),
     }),
     'evt_test_tamper_1',
   );
   const tamperDelivery = await sendWebhook(tamperEvent);
   check('mismatched amount event acknowledged -> 200', tamperDelivery.status, 200);
+  check('mismatched amount triggers automatic refund', mock.refunds.length - refundsBeforeTamper, 1);
   const tamperPayment = await getPayment(patientA, payTamper.paymentId);
-  check('mismatched amount does NOT mark payment PAID', tamperPayment.json?.data?.status, 'FAILED');
+  check('mismatched amount does NOT mark payment PAID', tamperPayment.json?.data?.status, 'REFUNDED');
+  check('mismatched amount payment carries refund timestamp', Boolean(tamperPayment.json?.data?.refundedAt), true);
   const tamperAppointment = await patientA('GET', `/api/appointments/${apptTamper._id}`);
-  check('mismatched amount does not mark appointment PAID', tamperAppointment.json?.data?.paymentStatus, 'FAILED');
+  check('mismatched amount does not mark appointment PAID', tamperAppointment.json?.data?.paymentStatus, 'REFUNDED');
+  check('mismatched amount appointment amountPaid stays empty', tamperAppointment.json?.data?.amountPaid ?? null, null);
+
+  const currencyCheckout = await startCheckout(patientA, apptCurrencyTamper._id);
+  check('checkout for currency mismatch test -> 201', currencyCheckout.status, 201);
+  const payCurrencyTamper = currencyCheckout.json.data;
+  check('currency mismatch fixture session is BDT', [payCurrencyTamper.chargeCurrency, payCurrencyTamper.chargeAmountMinor], ['bdt', 150000]);
+  const refundsBeforeCurrencyTamper = mock.refunds.length;
+  const currencyTamperEvent = makeEvent(
+    'checkout.session.completed',
+    sessionObject({
+      sessionId: payCurrencyTamper.sessionId,
+      paymentId: payCurrencyTamper.paymentId,
+      appointmentId: apptCurrencyTamper._id,
+      bookingRef: apptCurrencyTamper.bookingRef,
+      amountMinor: 150000,
+      currency: 'usd',
+      paymentIntent: pi('currency_tamper'),
+    }),
+    'evt_test_currency_tamper_1',
+  );
+  const currencyTamperDelivery = await sendWebhook(currencyTamperEvent);
+  check('currency mismatch event acknowledged -> 200', currencyTamperDelivery.status, 200);
+  check('currency mismatch triggers automatic refund', mock.refunds.length - refundsBeforeCurrencyTamper, 1);
+  const currencyTamperPayment = await getPayment(patientA, payCurrencyTamper.paymentId);
+  check('USD-reported completion never marks BDT payment PAID', currencyTamperPayment.json?.data?.status, 'REFUNDED');
+  const currencyTamperAppointment = await patientA('GET', `/api/appointments/${apptCurrencyTamper._id}`);
+  check('currency mismatch does not mark appointment PAID', currencyTamperAppointment.json?.data?.paymentStatus, 'REFUNDED');
 
   /* ---------------------------------------------------- async payment success */
   section('Delayed payment method (completed -> async_payment_succeeded)');
@@ -890,7 +1119,7 @@ try {
       amount: 150000,
       amount_refunded: 150000,
       refunded: true,
-      currency: 'usd',
+      currency: 'bdt',
     },
     'evt_test_charge_refunded_1',
   );
@@ -973,6 +1202,10 @@ try {
     backend.kill('SIGTERM');
     await sleep(400);
     if (backend.exitCode === null) backend.kill('SIGKILL');
+  }
+  if (mongoClient) {
+    await mongoClient.db().dropDatabase().catch(() => undefined);
+    await mongoClient.close().catch(() => undefined);
   }
   if (mockServer) mockServer.close();
 }

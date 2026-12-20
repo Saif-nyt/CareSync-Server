@@ -74,16 +74,19 @@ const envSchema = z
      */
     STRIPE_SECRET_KEY: optionalNonEmpty,
     STRIPE_WEBHOOK_SECRET: optionalNonEmpty,
-    /** Stripe presentment currency (3-letter ISO code, lowercase). */
-    PAYMENT_CURRENCY: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .regex(/^[a-z]{3}$/, 'PAYMENT_CURRENCY must be a 3-letter ISO currency code')
-      .default('usd'),
     /**
-     * Platform fee currency. Appointments are priced in BDT; Stripe does not
-     * process BDT, so fees are converted at BDT per 1 unit of PAYMENT_CURRENCY.
+     * Currency consultation fees are denominated in AND charged in.
+     *
+     * Appointments store `fee` in this currency (BDT) and the Stripe Checkout
+     * Session is created in the same currency at 1:1 in minor units — there is
+     * no FX conversion step. BDT is a Stripe-supported presentment currency
+     * for this account (1,200 BDT -> `unit_amount: 120000`, `currency: 'bdt'`).
+     *
+     * The legacy `PAYMENT_CURRENCY` and `PAYMENT_FX_RATE` variables are
+     * intentionally no longer read: stale values left in a deployment (for
+     * example `PAYMENT_CURRENCY=usd` with `PAYMENT_FX_RATE=1`, which turned a
+     * 1,200 BDT fee into a 1,200 USD charge) must never be able to reinterpret
+     * a fee as another currency or apply an exchange rate.
      */
     PAYMENT_FEE_CURRENCY: z
       .string()
@@ -91,7 +94,6 @@ const envSchema = z
       .toUpperCase()
       .regex(/^[A-Z]{3}$/, 'PAYMENT_FEE_CURRENCY must be a 3-letter ISO currency code')
       .default('BDT'),
-    PAYMENT_FX_RATE: z.coerce.number().positive().default(1),
     /**
      * Optional Stripe API base URL override (for example a local mock in
      * automated tests). Leave unset in normal development and production.

@@ -166,27 +166,79 @@ interface ChargeAmounts {
 }
 
 /**
+ * Stripe zero-decimal presentment currencies: the amount is not multiplied by
+ * 100 for these (for example 500 JPY is sent as `500`). BDT is two-decimal.
+ */
+const ZERO_DECIMAL_CURRENCIES: ReadonlySet<string> = new Set([
+  'bif',
+  'clp',
+  'djf',
+  'gnf',
+  'jpy',
+  'kmf',
+  'krw',
+  'mga',
+  'pyg',
+  'rwf',
+  'ugx',
+  'vnd',
+  'vuv',
+  'xaf',
+  'xof',
+  'xpf',
+]);
+
+function minorUnitFactor(currency: string): number {
+  return ZERO_DECIMAL_CURRENCIES.has(currency.toLowerCase()) ? 1 : 100;
+}
+
+/**
  * Converts the server-side appointment fee into the Stripe charge amount.
+ *
+ * Consultation fees are stored in the platform fee currency (BDT) and charged
+ * in that same currency at 1:1. The fee is never reinterpreted as another
+ * currency and never multiplied or divided by an exchange rate: 1,200 BDT is
+ * sent to Stripe as `unit_amount: 120000` with `currency: 'bdt'`.
+ *
  * The appointment fee is authoritative; nothing here reads a client amount.
  */
 function calculateChargeAmounts(fee: number): ChargeAmounts {
-  const fxRate = env.PAYMENT_FX_RATE;
-  const chargeCurrency = env.PAYMENT_CURRENCY;
-  const chargeAmountMinor = Math.round((fee / fxRate) * 100);
+  const currency = env.PAYMENT_FEE_CURRENCY;
+  const chargeCurrency = currency.toLowerCase();
+  const chargeAmountMinor = Math.round(fee * minorUnitFactor(chargeCurrency));
 
-  if (!Number.isFinite(chargeAmountMinor) || chargeAmountMinor < 1) {
-    throw ApiError.unprocessable(
-      'The appointment fee could not be converted into a chargeable Stripe amount.',
-    );
+  if (
+    !Number.isFinite(fee) ||
+    fee <= 0 ||
+    !Number.isSafeInteger(chargeAmountMinor) ||
+    chargeAmountMinor < 1
+  ) {
+    throw ApiError.unprocessable('The appointment fee is not a valid chargeable amount.');
   }
 
   return {
     amount: fee,
-    currency: env.PAYMENT_FEE_CURRENCY,
+    currency,
     chargeAmountMinor,
     chargeCurrency,
-    fxRate,
+    // No conversion is applied. Kept at 1 for the stored document / API shape.
+    fxRate: 1,
   };
+}
+
+/**
+ * True when a stored payment's pricing snapshot matches the amounts the
+ * current rules derive from the appointment fee. Payments created before the
+ * currency fix (a BDT fee stored as USD cents) fail this check, so they are
+ * never reused and can never be marked paid.
+ */
+function paymentPricingMatches(payment: PaymentDocument, expected: ChargeAmounts): boolean {
+  return (
+    payment.amount === expected.amount &&
+    payment.currency.toUpperCase() === expected.currency &&
+    payment.chargeAmountMinor === expected.chargeAmountMinor &&
+    payment.chargeCurrency.toLowerCase() === expected.chargeCurrency
+  );
 }
 
 function bookingRefOf(appointment: AppointmentDocument): string {
@@ -273,6 +325,39 @@ async function expireStalePayment(payment: PaymentDocument, reason: string): Pro
 }
 
 /**
+ * Retires a PENDING payment whose stored charge does not match the current
+ * pricing rules (for example a payment created before the currency fix, when
+ * a 1,200 BDT fee was charged as 1,200 USD). The customer must never be sent
+ * to that Checkout Session again, so it is expired at Stripe (best effort)
+ * and marked EXPIRED; the caller then creates a fresh session priced in BDT.
+ */
+async function retireMispricedPendingPayment(
+  stripe: Stripe,
+  payment: PaymentDocument,
+  expected: ChargeAmounts,
+): Promise<void> {
+  if (payment.stripeSessionId) {
+    try {
+      await stripe.checkout.sessions.expire(payment.stripeSessionId);
+    } catch (error) {
+      logger.warn(
+        `Could not expire mispriced Stripe Checkout Session ${payment.stripeSessionId} for payment ${payment._id}`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+
+  const reason =
+    `Checkout session expired because its ${payment.chargeCurrency.toUpperCase()} ` +
+    `${payment.chargeAmountMinor} charge did not match the ${expected.currency} ${expected.amount} consultation fee.`;
+
+  await expireStalePayment(payment, reason);
+  logger.warn(
+    `Retired mispriced pending payment ${payment._id} for appointment ${payment.appointmentId}: ${reason}`,
+  );
+}
+
+/**
  * `POST /api/payments/checkout`
  *
  * Creates (or reuses) a Stripe Checkout Session for the authenticated
@@ -301,6 +386,9 @@ export async function createCheckoutSession(
 
   assertAppointmentPayable(appointment);
 
+  // Authoritative pricing: derived only from the appointment's BDT fee.
+  const amounts = calculateChargeAmounts(appointment.fee);
+
   const now = new Date();
   const existing = await paymentsCollection().findOne({
     appointmentId: appointment._id,
@@ -308,7 +396,11 @@ export async function createCheckoutSession(
   });
 
   if (existing) {
-    if (!isStalePending(existing, now)) {
+    if (!paymentPricingMatches(existing, amounts)) {
+      // Never reuse (or let the patient pay) a session priced under the old
+      // FX-conversion rules or any amount that no longer matches the fee.
+      await retireMispricedPendingPayment(stripe, existing, amounts);
+    } else if (!isStalePending(existing, now)) {
       if (existing.checkoutUrl && existing.stripeSessionId) {
         return buildReusableResult(existing, appointment, true);
       }
@@ -321,12 +413,11 @@ export async function createCheckoutSession(
       throw ApiError.conflict(
         'A payment for this appointment is already being started. Please try again in a moment.',
       );
+    } else {
+      await expireStalePayment(existing, 'Checkout session expired before payment was completed.');
     }
-
-    await expireStalePayment(existing, 'Checkout session expired before payment was completed.');
   }
 
-  const amounts = calculateChargeAmounts(appointment.fee);
   const bookingRef = bookingRefOf(appointment);
 
   const payment: PaymentDocument = {
@@ -405,6 +496,11 @@ export async function createCheckoutSession(
   try {
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
+      // Charge exactly the consultation fee in its own currency (BDT). With
+      // Adaptive Pricing enabled Stripe may present/convert the charge in a
+      // different currency chosen for the buyer; the fee must stay BDT 1,200,
+      // so the hosted page always shows the BDT amount set here.
+      adaptive_pricing: { enabled: false },
       customer_email: actor.email || undefined,
       client_reference_id: appointment._id,
       line_items: [
@@ -726,40 +822,8 @@ async function handleCheckoutSessionCompleted(
 
   const paymentIntentId =
     paymentIntentIdOf(session.payment_intent) ?? payment.stripePaymentIntentId;
-
-  const sessionCurrency = (session.currency ?? '').toLowerCase();
-  const amountMatches =
-    typeof session.amount_total === 'number' &&
-    session.amount_total === payment.chargeAmountMinor;
-  const currencyMatches = sessionCurrency === payment.chargeCurrency.toLowerCase();
-
-  if (!amountMatches || !currencyMatches) {
-    logger.error(
-      `Stripe session ${sessionId} amount/currency mismatch for payment ${payment._id}; refusing to mark it paid.`,
-    );
-    const now = new Date();
-    await paymentsCollection().updateOne(
-      { _id: payment._id, status: { $ne: 'PAID' } },
-      {
-        $set: {
-          status: 'FAILED',
-          failedAt: now,
-          failureReason: 'Stripe reported an amount or currency that does not match this appointment.',
-          stripePaymentIntentId: paymentIntentId,
-          updatedAt: now,
-        },
-        $addToSet: { eventIds: eventId },
-      },
-    );
-    await appointmentsCollection().updateOne(
-      { _id: payment.appointmentId, paymentId: payment._id, paymentStatus: 'PENDING' },
-      { $set: { paymentStatus: 'FAILED', updatedAt: now } },
-    );
-    return;
-  }
-
-  const appointment = await appointmentsCollection().findOne({ _id: payment.appointmentId });
   const now = new Date();
+  const appointment = await appointmentsCollection().findOne({ _id: payment.appointmentId });
 
   if (!appointment) {
     logger.error(
@@ -778,6 +842,41 @@ async function handleCheckoutSessionCompleted(
         },
         $addToSet: { eventIds: eventId },
       },
+    );
+    return;
+  }
+
+  // Webhook-confirmed amount and currency must match the authoritative
+  // appointment fee (fee currency, no conversion) AND the payment snapshot.
+  // Checking the session against the freshly derived amounts also rejects a
+  // session created under the legacy FX rules (a BDT fee charged as USD at a
+  // 1:1 "rate"), even though its own stored charge fields agree with each other.
+  let expected: ChargeAmounts | null = null;
+  try {
+    expected = calculateChargeAmounts(appointment.fee);
+  } catch {
+    expected = null;
+  }
+
+  const sessionCurrency = (session.currency ?? '').toLowerCase();
+  const sessionMatches =
+    expected !== null &&
+    typeof session.amount_total === 'number' &&
+    session.amount_total === expected.chargeAmountMinor &&
+    sessionCurrency === expected.chargeCurrency;
+  const pricingMatches =
+    expected !== null && sessionMatches && paymentPricingMatches(payment, expected);
+
+  if (!pricingMatches) {
+    logger.error(
+      `Stripe session ${sessionId} amount/currency does not match the consultation fee for payment ${payment._id}; refusing to mark it paid and refunding the charge.`,
+    );
+    await settleLatePaymentWithRefund(
+      eventId,
+      payment,
+      paymentIntentId,
+      'Stripe reported an amount or currency that does not match this consultation fee; payment refunded automatically.',
+      { overwriteAppointment: true },
     );
     return;
   }
