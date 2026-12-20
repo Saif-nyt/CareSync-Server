@@ -29,7 +29,13 @@ import morgan from 'morgan';
 import { auth } from './src/config/auth.js';
 import { connectDatabase, disconnectDatabase, env } from './src/config/index.js';
 import { ensureIndexes } from './src/db/indexes.js';
-import { errorHandler, notFoundHandler, rateLimit } from './src/middlewares/index.js';
+import {
+  csrfProtection,
+  errorHandler,
+  mongoRateLimit,
+  notFoundHandler,
+  rateLimit,
+} from './src/middlewares/index.js';
 import { runSeeds } from './src/services/seed.service.js';
 import { accountRoutes } from './src/routes/account.routes.js';
 import { healthRoutes } from './src/routes/health.routes.js';
@@ -83,6 +89,14 @@ export function createApp(): Express {
   // Do not advertise the framework.
   app.disable('x-powered-by');
 
+  // Behind Vercel's edge proxy `req.ip` is the proxy address unless Express is
+  // told to trust exactly one hop; without this every IP rate-limit bucket
+  // would collapse into one global bucket. Never enabled locally, where a
+  // client could spoof X-Forwarded-For to dodge limits.
+  if (env.isProductionRuntime) {
+    app.set('trust proxy', 1);
+  }
+
   // Security headers (CSP, HSTS, X-Frame-Options, ...).
   app.use(helmet());
 
@@ -107,6 +121,32 @@ export function createApp(): Express {
     }),
   );
 
+  // Global API quota — mounted BEFORE Better Auth so credential endpoints are
+  // covered too (Better Auth ends the request itself and never calls `next()`).
+  app.use('/api', rateLimit({ keyPrefix: 'api' }));
+
+  // Block cross-site cookie-authenticated mutations before any handler runs.
+  app.use(csrfProtection());
+
+  // Tighter, shared (MongoDB-backed) bucket for credential endpoints so
+  // credential stuffing is limited across all serverless instances.
+  const credentialLimiter = mongoRateLimit({
+    keyPrefix: 'auth',
+    max: env.AUTH_RATE_LIMIT_MAX,
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    key: (req) => req.ip ?? 'unknown',
+  });
+
+  for (const credentialPath of [
+    '/api/auth/sign-in',
+    '/api/auth/sign-up',
+    '/api/auth/change-password',
+    '/api/auth/request-password-reset',
+    '/api/auth/reset-password',
+  ]) {
+    app.use(credentialPath, credentialLimiter);
+  }
+
   // ---------------------------------------------------------------------------
   // Better Auth — every endpoint under /api/auth is handled by Better Auth.
   // Express 5 uses path-to-regexp v8, hence the named wildcard `*splat`.
@@ -116,10 +156,6 @@ export function createApp(): Express {
   app.all('/api/auth/*splat', (req, res, next) => {
     Promise.resolve(authHandler(req, res)).catch(next);
   });
-
-  // Tighter bucket for credential endpoints (credential-stuffing defence).
-  app.use('/api/auth/sign-in', rateLimit({ keyPrefix: 'auth', max: env.AUTH_RATE_LIMIT_MAX }));
-  app.use('/api/auth/sign-up', rateLimit({ keyPrefix: 'auth', max: env.AUTH_RATE_LIMIT_MAX }));
 
   // ---------------------------------------------------------------------------
   // Stripe webhook — MUST come before `express.json()`.
@@ -134,14 +170,13 @@ export function createApp(): Express {
   app.use('/api/records/consultation-note', express.json({ limit: '4mb' }));
 
   // Body parsing comes AFTER the auth handler and the Stripe webhook route.
+  // Only JSON is accepted: HTML form encodings are a CSRF vector and no
+  // CareSync route reads them.
   app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   // ---------------------------------------------------------------------------
   // Application routes — every module is registered here, in `index.ts`.
   // ---------------------------------------------------------------------------
-  app.use('/api', rateLimit({ keyPrefix: 'api' }));
-
   app.get('/', (_req, res) => {
     res.status(200).json({
       success: true,

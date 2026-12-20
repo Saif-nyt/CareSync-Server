@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import { COLLECTIONS, db } from '../../db/collections.js';
-import { requireAdmin, requireAuth, validate } from '../../middlewares/index.js';
+import { rateLimit, requireAdmin, requireAuth, validate } from '../../middlewares/index.js';
 import { ApiError, asyncHandler, newId, sendSuccess } from '../../utils/index.js';
 
 export interface ContactMessageDocument {
@@ -76,6 +76,12 @@ async function resolve(req: Request, res: Response): Promise<void> {
 
 export const contactRoutes: Router = Router();
 
-contactRoutes.post('/', validate({ body: contactSchema }), asyncHandler(submit));
+// Public write endpoint: cap submissions per IP to deter inbox flooding.
+contactRoutes.post(
+  '/',
+  rateLimit({ keyPrefix: 'contact', max: 10 }),
+  validate({ body: contactSchema }),
+  asyncHandler(submit),
+);
 contactRoutes.get('/', requireAuth, requireAdmin, asyncHandler(list));
 contactRoutes.patch('/:id', requireAuth, requireAdmin, asyncHandler(resolve));

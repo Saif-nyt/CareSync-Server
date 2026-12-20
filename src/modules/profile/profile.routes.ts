@@ -7,11 +7,30 @@ import { COLLECTIONS, db, idsFilter, userFilter, users } from '../../db/collecti
 import { authOf, requireAuth, validate, validatedBody } from '../../middlewares/index.js';
 import { ApiError, asyncHandler, newId, sendSuccess } from '../../utils/index.js';
 
+/** Only absolute http(s) image URLs are accepted (no javascript:/data:/credentials). */
+const httpImageUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (
+        (url.protocol === 'https:' || url.protocol === 'http:') &&
+        !url.username &&
+        !url.password &&
+        (url.hostname.includes('.') || url.hostname === 'localhost')
+      );
+    } catch {
+      return false;
+    }
+  }, 'Image URL must be a valid http(s) link (max 500 characters).');
+
 const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   phone: z.string().trim().max(32).optional().nullable(),
   bio: z.string().trim().max(500).optional().nullable(),
-  imageUrl: z.url().max(500).optional().nullable(),
+  imageUrl: httpImageUrlSchema.optional().nullable(),
 });
 
 const avatarSchema = z.object({

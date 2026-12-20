@@ -16,6 +16,16 @@ const clientOptions = {
   appName: 'caresync-api',
   /** Fail fast instead of hanging when MongoDB is unreachable. */
   serverSelectionTimeoutMS: 5_000,
+  /**
+   * Serverless instances each own one client, so an unbounded default pool
+   * (up to 100 sockets) can exhaust Atlas connection limits under a burst of
+   * concurrent functions. Ten sockets per instance is ample for this API's
+   * query profile and keeps total connections bounded.
+   */
+  maxPoolSize: 10,
+  minPoolSize: 0,
+  /** Release idle sockets so paused serverless instances do not hold them. */
+  maxIdleTimeMS: 30_000,
 } as const;
 
 let client: MongoClient | undefined;

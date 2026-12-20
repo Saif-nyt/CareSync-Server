@@ -14,10 +14,11 @@
 import { fromNodeHeaders } from 'better-auth/node';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { ObjectId } from 'mongodb';
 
 import { auth } from '../config/auth.js';
 import { env } from '../config/index.js';
-import { userFilter, users, type UserDocument } from '../db/collections.js';
+import { COLLECTIONS, db, userFilter, users, type UserDocument } from '../db/collections.js';
 import {
   normalizeAccountStatus,
   normalizeProviderType,
@@ -107,6 +108,22 @@ async function fromBearerToken(token: string): Promise<AuthContext> {
 
   const user = await loadUser(payload.sub);
   const sessionId = typeof payload.sid === 'string' ? payload.sid : undefined;
+
+  // A signed JWT is only valid while its backing Better Auth session still
+  // exists (and has not expired). Without this check a signed-out or revoked
+  // session could keep calling the API until the token's 15-minute expiry.
+  if (!sessionId || !ObjectId.isValid(sessionId)) {
+    throw ApiError.unauthorized('Invalid or expired credentials.');
+  }
+
+  const session = await db()
+    .collection(COLLECTIONS.session)
+    .findOne({ _id: new ObjectId(sessionId), expiresAt: { $gt: new Date() } });
+
+  const sessionOwner = session?.userId === undefined ? undefined : String(session.userId);
+  if (!session || sessionOwner !== user._id.toHexString()) {
+    throw ApiError.unauthorized('Your session has ended. Please sign in again.');
+  }
 
   return buildContext(user, 'jwt', sessionId);
 }

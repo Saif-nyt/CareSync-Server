@@ -1,7 +1,14 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
-import { authOf, requireAuth, requireRole, validate, validatedBody } from '../../middlewares/index.js';
+import {
+  authOf,
+  requireAuth,
+  requireRole,
+  requireVerifiedOperator,
+  validate,
+  validatedBody,
+} from '../../middlewares/index.js';
 import { asyncHandler, sendSuccess } from '../../utils/index.js';
 import { createReviewSchema, replySchema, type CreateReviewInput } from './reviews.schema.js';
 import {
@@ -51,6 +58,7 @@ reviewRoutes.post(
   '/:id/reply',
   requireAuth,
   requireRole('OPERATOR'),
+  requireVerifiedOperator,
   validate({ body: replySchema }),
   asyncHandler(reply),
 );
