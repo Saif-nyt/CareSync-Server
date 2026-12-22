@@ -24,29 +24,32 @@ from either domain. In local development the frontend connects to
 
 ---
 
-## Test credentials
+## Demo access
 
-All three accounts below are provisioned in the **production** database and verified against the
-live site and API. Passwords follow the policy (minimum 6 characters, at least one uppercase and
-one lowercase letter) and are stored only as Better Auth password hashes.
+The deployed environment includes the following dedicated **synthetic demo accounts** so evaluators
+can explore every role. Passwords follow the policy (minimum 6 characters, with at least one
+uppercase and one lowercase letter) and are stored only as Better Auth password hashes. They are
+demo credentials only — never reuse them for real accounts or commit real secrets.
 
-| Role | Email | Password | Production notes |
+| Role | Email | Password | What to explore |
 | --- | --- | --- | --- |
-| **Admin** | `admin@caresync.com` | `Admin@1234` | Provisioned on startup from `ADMIN_EMAIL` / `ADMIN_PASSWORD`; verification, users, departments, analytics, transactions and audit log |
-| **Doctor / Operator** | `doctor@caresync.com` | `Doctor@1234` | Genuine, non-demo verified practitioner (Dr River Rahman, Cardiology, ৳1,200 fee, BMDC-A-491730) with published future availability; can manage queue, notes, prescriptions and analytics |
-| **Patient** | `rina.92085@example.com` | `Password123` | Patient account (Rina Akter) with a completed paid appointment, receipt/invoice, consultation record and review |
+| **Admin** | `admin@caresync.com` | `Admin@1234` | Verification queues, badge visibility toggle, users, departments, appointments, analytics, transactions, support inbox and audit log |
+| **Doctor / Operator** | `doctor@caresync.com` | `Doctor@1234` | Genuine non-demo verified practitioner (Dr River Rahman, Cardiology, ৳1,200 fee) with published future availability; queue, explicit attendance check-in, patient medical history, clinical notes, prescriptions and analytics |
+| **Patient** | `rina.92085@example.com` | `Password123` | Patient account (Rina Akter) with a completed paid appointment, receipt/invoice, consultation record and review; medical profile, symptom log and AI Health Assistant |
 
-> These are demo credentials for evaluation. Rotate or replace them before any real deployment.
-> On a fresh database the administrator is created automatically from `ADMIN_EMAIL` and
-> `ADMIN_PASSWORD`; the doctor and patient accounts above can be recreated through the normal
-> registration endpoints (`/api/auth/sign-up/email` with `providerType` `DOCTOR` / `PATIENT`),
-> followed by doctor profile submission and admin verification.
+Locally, create your own patient or doctor account from the Register page, and use the admin
+account provisioned on startup from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in the untracked `.env`.
+On a fresh database the doctor and patient demo accounts can be recreated through the normal
+registration endpoints (`/api/auth/sign-up/email` with `providerType` `DOCTOR` / `PATIENT`),
+followed by profile submission and admin verification.
+
+> Rotate or replace these demo credentials before real clinical use. No production secrets or
+> environment values are committed to this repository.
 >
 > Note: `ENABLE_DEMO_DOCTORS=true` is set in production so the curated demo catalogue is visible.
 > Curated demo profiles (`fixtureSource: doctors-json-seed`) are labelled **DEMO PROFILE** and are
-> blocked from clinical notes, prescriptions and live-mode payments. The `doctor@caresync.com`
-> account is a genuine non-demo profile (`isTestFixture: false`) and is not subject to those
-> restrictions.
+> blocked from clinical notes, prescriptions and live-mode payments. The genuine non-demo
+> practitioner profile (`isTestFixture: false`) is not subject to those restrictions.
 
 ---
 
@@ -93,10 +96,17 @@ one lowercase letter) and are stored only as Better Auth password hashes.
   start times are rejected with `409`.
 - **Booking & appointments** — patients book available slots; concurrent double-booking is prevented;
   a role-aware transition matrix drives `PENDING → CONFIRMED → IN_PROGRESS → COMPLETED` plus
-  cancellation and no-show rules. Admin cancellations and status overrides are audited.
+  cancellation and no-show rules. The treating practitioner can explicitly check a patient in via
+  `POST /api/appointments/:id/attendance` (idempotent, preserves `CONFIRMED` status and the
+  existing `IN_PROGRESS`/`COMPLETED` workflow, and is audit-logged). Admin cancellations and status
+  overrides are audited.
 - **Clinical records & prescriptions** — doctors write consultation notes and prescriptions only for
   their own in-progress/completed consultations; patients read their own notes, prescriptions,
-  medical profile and symptom logs. Clinics have no clinical-record access.
+  medical profile and symptom logs. A verified doctor with a `CONFIRMED`, `IN_PROGRESS` or
+  `COMPLETED` appointment for the patient can read a privacy-limited history through
+  `GET /api/records/doctor/patient/:patientId/history` (identifiers and emergency contact removed,
+  client-supplied ids ignored, access audit-logged). Unrelated doctors, patients, admins and clinic
+  accounts are refused. Clinics have no clinical-record access.
 - **Reviews & moderation** — patients review completed appointments; doctors can reply once;
   administrators list all reviews, hide/restore them, and hidden reviews are excluded from public
   lists, doctor rating recomputation and analytics averages.
@@ -157,6 +167,13 @@ one lowercase letter) and are stored only as Better Auth password hashes.
   date). Access is restricted to the owning patient, treating doctor and administrators.
 - **Profile image URL validation** — optional `image` URL at registration is validated server-side
   (absolute `http(s)` only, ≤500 chars, no embedded credentials) on user create and update.
+- **Security hardening** — the global `/api` quota is mounted before Better Auth, and sign-in,
+  sign-up, password-reset and change-password endpoints share a MongoDB-backed per-IP credential
+  limiter. A CSRF guard rejects cross-site cookie-authenticated mutations, non-JSON form bodies
+  are no longer parsed, Bearer JWTs are valid only while their backing Better Auth session exists
+  (sign-out revokes them immediately), `trust proxy` is one hop in production only, MongoDB pool
+  size and idle time are bounded, public support submissions are rate-limited, and review replies
+  require a verified practitioner.
 
 ---
 
@@ -222,8 +239,9 @@ All application responses use the envelope `{ success, message, data }`. Better 
   system instructions, models or generation config. The chat limit (`AI_RATE_LIMIT_MAX` per
   `AI_RATE_LIMIT_WINDOW_MS` per authenticated user) uses an atomic MongoDB-backed fixed-window
   counter (`rateLimitBuckets`, TTL-indexed) so separate serverless/Vercel instances share one quota
-  and concurrent requests cannot bypass it; `429` responses include `Retry-After`. The existing
-  in-memory IP/global/auth limiter is unchanged and still applies to other routes.
+  and concurrent requests cannot bypass it; `429` responses include `Retry-After`. Credential
+  endpoints use a MongoDB-backed per-IP limiter ahead of Better Auth; the global `/api` quota
+  remains an in-memory per-instance limiter.
   `GEMINI_TIMEOUT_MS` bounds each attempt and `GEMINI_MAX_RETRIES` bounds retries for transient
   failures only (429/5xx/network/timeout) with exponential backoff and jitter. Logs contain error
   classifications and status codes only — never API keys, prompts or medical content.
@@ -351,7 +369,8 @@ With MongoDB and the API running:
 ```bash
 bash scripts/verify-api.sh          # end-to-end API checks (106 assertions)
 bash scripts/verify-booking.sh      # booking pipeline + collision checks (12 assertions)
-npm run verify:payments             # Stripe payment lifecycle checks (142 assertions)
+npm run verify:payments             # Stripe payment lifecycle checks (204 assertions)
+npm run verify:security             # auth rate limits, CSRF, JWT revocation & URL scheme checks (21 assertions)
 npm run verify:doctors              # isolated catalogue integrity checks (71 assertions)
 npm run verify:doctor-fixtures      # isolated fixture import, availability & booking checks
 npm run verify:availability-browser # local browser test: doctor pages + UI booking (Chrome + dev servers)
@@ -399,6 +418,10 @@ slots, appointments and clinics. They read `ADMIN_PASSWORD` from `.env`.
 `npm run verify:features` runs the compliance-remediation suite (89 checks) against an isolated
 test database: public trust metrics/testimonials, admin badge visibility toggle + audit, profile
 image URL validation, clinic-affiliated slots, consultation-note attachments and PDF invoices.
+
+`npm run verify:security` runs 21 end-to-end checks against an isolated test database: credential
+rate limiting before Better Auth, immediate JWT rejection after sign-out, CSRF rejection of
+disallowed origins and form bodies, JSON-only parsing, and image URL scheme validation.
 
 `npm run verify:payments` is self-contained: it starts a test API instance with a local mock
 Stripe API and signs webhook payloads with the Stripe SDK, so it never contacts Stripe or makes
