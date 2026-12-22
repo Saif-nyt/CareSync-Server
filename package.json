@@ -28,7 +28,8 @@
     "test:assistant:audit": "node --import tsx --test tests/assistant/assistant.audit.unit.test.ts tests/assistant/assistant.audit.e2e.test.ts",
     "verify:doctors": "node scripts/verify-doctors.mjs",
     "verify:features": "node scripts/verify-features.mjs",
-    "verify:security": "node scripts/verify-security.mjs"
+    "verify:security": "node scripts/verify-security.mjs",
+    "verify:history-attendance": "node scripts/verify-patient-history-attendance.mjs"
   },
   "keywords": [
     "caresync",

@@ -270,7 +270,12 @@ export async function transitionStatus(
 
   const patch: Partial<AppointmentDocument> = { status: input.status, updatedAt: new Date() };
 
-  if (input.status === 'IN_PROGRESS') patch.attendanceMarkedAt = new Date();
+  // Preserve an attendance timestamp already recorded by the explicit
+  // check-in action; only fill it in when the doctor starts the consultation
+  // without having marked attendance first.
+  if (input.status === 'IN_PROGRESS' && !appointment.attendanceMarkedAt) {
+    patch.attendanceMarkedAt = new Date();
+  }
   if (input.status === 'COMPLETED') patch.completedAt = new Date();
 
   const updated = await collection().findOneAndUpdate(
@@ -282,6 +287,63 @@ export async function transitionStatus(
   if (!updated) throw ApiError.conflict('This appointment changed while you were updating it.');
 
   return updated;
+}
+
+/**
+ * Explicit attendance check-in for the treating practitioner.
+ *
+ * Idempotent: repeating the request returns the existing appointment and its
+ * original timestamp, never a new one. Only the doctor assigned to the
+ * appointment (resolved from the session user, never a client-supplied id)
+ * may call it, and only while the appointment is `CONFIRMED` or `IN_PROGRESS`.
+ * Marking attendance does not change the appointment status, so the existing
+ * `CONFIRMED → IN_PROGRESS → COMPLETED` workflow is preserved.
+ */
+export async function markAttendance(
+  appointment: AppointmentDocument,
+  actor: Actor,
+): Promise<{ appointment: AppointmentDocument; markedNow: boolean }> {
+  const doctor = actor.role === 'OPERATOR' ? await getDoctorByUserId(actor.userId) : null;
+  const isTreatingDoctor = Boolean(
+    doctor &&
+      doctor._id === appointment.doctorId &&
+      appointment.doctorUserId === actor.userId,
+  );
+
+  if (!isTreatingDoctor) {
+    throw ApiError.forbidden('Only the treating practitioner can mark attendance.');
+  }
+
+  if (appointment.attendanceMarkedAt) {
+    return { appointment, markedNow: false };
+  }
+
+  if (appointment.status !== 'CONFIRMED' && appointment.status !== 'IN_PROGRESS') {
+    throw ApiError.conflict(
+      'Attendance can only be marked for confirmed or in-progress appointments.',
+    );
+  }
+
+  const now = new Date();
+  const updated = await collection().findOneAndUpdate(
+    {
+      _id: appointment._id,
+      doctorUserId: actor.userId,
+      status: { $in: ['CONFIRMED', 'IN_PROGRESS'] },
+      attendanceMarkedAt: null,
+    },
+    { $set: { attendanceMarkedAt: now, updatedAt: now } },
+    { returnDocument: 'after' },
+  );
+
+  if (!updated) {
+    // A concurrent request may have marked attendance first — stay idempotent.
+    const fresh = await getAppointmentById(appointment._id);
+    if (fresh?.attendanceMarkedAt) return { appointment: fresh, markedNow: false };
+    throw ApiError.conflict('This appointment changed while attendance was being marked.');
+  }
+
+  return { appointment: updated, markedNow: true };
 }
 
 /** Aggregation inputs for analytics (CH-1) — kept here so the shape stays owned. */

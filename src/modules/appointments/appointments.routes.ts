@@ -7,6 +7,7 @@ import {
   cancelAppointmentController,
   getAppointmentController,
   listAppointmentsController,
+  markAttendanceController,
   transitionController,
 } from './appointments.controller.js';
 import {
@@ -33,3 +34,4 @@ appointmentRoutes.patch(
   validate({ body: transitionSchema }),
   asyncHandler(transitionController),
 );
+appointmentRoutes.post('/:id/attendance', asyncHandler(markAttendanceController));

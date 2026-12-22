@@ -11,6 +11,7 @@ import {
   listAll,
   listForDoctor,
   listForPatient,
+  markAttendance,
   transitionStatus,
 } from './appointments.service.js';
 import type {
@@ -113,4 +114,34 @@ export async function transitionController(req: Request, res: Response): Promise
   }
 
   sendSuccess(res, { statusCode: 200, message: 'Appointment updated', data: updated });
+}
+
+/** `POST /api/appointments/:id/attendance` — explicit, idempotent check-in. */
+export async function markAttendanceController(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const appointment = await getAppointmentById(String(req.params.id));
+
+  if (!appointment) throw ApiError.notFound('Appointment not found.');
+
+  const { appointment: updated, markedNow } = await markAttendance(appointment, auth);
+
+  if (markedNow) {
+    await recordAudit({
+      actorId: auth.userId,
+      actorEmail: auth.email,
+      action: 'APPOINTMENT_ATTENDANCE_MARKED',
+      targetType: 'APPOINTMENT',
+      targetId: updated._id,
+      meta: {
+        appointmentStatus: updated.status,
+        attendanceMarkedAt: updated.attendanceMarkedAt,
+      },
+    });
+  }
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: markedNow ? 'Attendance marked' : 'Attendance already marked',
+    data: updated,
+  });
 }

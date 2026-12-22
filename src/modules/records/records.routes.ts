@@ -3,10 +3,19 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import { COLLECTIONS, db } from '../../db/collections.js';
-import { authOf, requireAuth, requireVerifiedOperator, validate, validatedBody } from '../../middlewares/index.js';
+import {
+  authOf,
+  requireAuth,
+  requireRole,
+  requireVerifiedOperator,
+  validate,
+  validatedBody,
+} from '../../middlewares/index.js';
+import { recordAudit } from '../../services/audit.service.js';
 import { ApiError, asyncHandler, newId, sendSuccess } from '../../utils/index.js';
 import { getAppointmentById } from '../appointments/appointments.service.js';
-import { getDoctorById, isDemoDoctorProfile } from '../doctors/doctors.service.js';
+import type { AppointmentDocument } from '../appointments/appointments.schema.js';
+import { getDoctorById, getDoctorByUserId, isDemoDoctorProfile } from '../doctors/doctors.service.js';
 
 /* -------------------------------------------------------------------------- */
 /* Documents                                                                  */
@@ -444,9 +453,112 @@ async function recordsForAppointment(req: Request, res: Response): Promise<void>
   sendSuccess(res, { statusCode: 200, message: 'Appointment records', data: { records, prescriptions } });
 }
 
+/** Appointment states that justify a treating doctor reading shared history. */
+const HISTORY_ACCESS_STATUSES = ['CONFIRMED', 'IN_PROGRESS', 'COMPLETED'] as const;
+
+/**
+ * Doctor-scoped patient medical history (FR-DO-03 / FR-REC-06).
+ *
+ * The caller is always resolved from the authenticated session — never from a
+ * frontend-supplied doctor id. Access requires a genuine practitioner profile
+ * (clinics and admins are refused) and an existing treatment relationship
+ * (`CONFIRMED`, `IN_PROGRESS` or `COMPLETED` appointment with this doctor).
+ * Only medically relevant fields are returned: patient identifiers, emergency
+ * contact details and the owning user id are stripped. Unrelated doctors get
+ * `404` so patient ids cannot be probed. Every successful read is audited.
+ */
+async function doctorPatientHistory(req: Request, res: Response): Promise<void> {
+  const auth = authOf(req);
+  const patientId = String(req.params.patientId ?? '').trim();
+
+  if (!patientId || patientId.length > 80) {
+    throw ApiError.badRequest('A valid patient reference is required.');
+  }
+
+  if (auth.providerType !== 'DOCTOR') {
+    throw ApiError.forbidden('Only a verified practitioner profile can access patient medical history.');
+  }
+
+  const doctor = await getDoctorByUserId(auth.userId);
+  if (!doctor) {
+    throw ApiError.forbidden('Only a verified practitioner profile can access patient medical history.');
+  }
+
+  const relationship = await db()
+    .collection<AppointmentDocument>(COLLECTIONS.appointments)
+    .findOne(
+      {
+        doctorUserId: auth.userId,
+        patientId,
+        status: { $in: [...HISTORY_ACCESS_STATUSES] },
+      },
+      { projection: { _id: 1, status: 1, scheduledAt: 1 }, sort: { scheduledAt: -1 } },
+    );
+
+  if (!relationship) {
+    throw ApiError.notFound('No authorised appointment with this patient was found.');
+  }
+
+  const [profileDoc, symptoms] = await Promise.all([
+    db()
+      .collection<PatientProfileDocument>(COLLECTIONS.patientProfiles)
+      .findOne(
+        { userId: patientId },
+        { projection: { _id: 0, userId: 0, emergencyContact: 0 } },
+      ),
+    db()
+      .collection<SymptomLogDocument>(COLLECTIONS.symptoms)
+      .find(
+        { patientId },
+        { projection: { _id: 1, symptoms: 1, severity: 1, notes: 1, recordedAt: 1 } },
+      )
+      .sort({ recordedAt: -1 })
+      .limit(50)
+      .toArray(),
+  ]);
+
+  await recordAudit({
+    actorId: auth.userId,
+    actorEmail: auth.email,
+    action: 'PATIENT_HISTORY_VIEWED',
+    targetType: 'USER',
+    targetId: patientId,
+    meta: {
+      appointmentId: relationship._id,
+      appointmentStatus: relationship.status,
+      profileReturned: Boolean(profileDoc),
+      symptomCount: symptoms.length,
+    },
+  });
+
+  sendSuccess(res, {
+    statusCode: 200,
+    message: 'Patient medical history',
+    data: {
+      profile: profileDoc
+        ? {
+            bloodGroup: profileDoc.bloodGroup ?? null,
+            allergies: profileDoc.allergies ?? [],
+            conditions: profileDoc.conditions ?? [],
+            medications: profileDoc.medications ?? [],
+            updatedAt: profileDoc.updatedAt,
+          }
+        : null,
+      symptoms,
+    },
+  });
+}
+
 export const recordRoutes: Router = Router();
 
 recordRoutes.use(requireAuth);
+
+recordRoutes.get(
+  '/doctor/patient/:patientId/history',
+  requireRole('OPERATOR'),
+  requireVerifiedOperator,
+  asyncHandler(doctorPatientHistory),
+);
 
 recordRoutes.get('/me/profile', asyncHandler(getMyProfile));
 recordRoutes.put('/me/profile', validate({ body: patientProfileSchema }), asyncHandler(saveMyProfile));
